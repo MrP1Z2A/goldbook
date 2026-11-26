@@ -1,0 +1,18 @@
+{
+  "name": "goldbook",
+  "version": "1.0.0",
+  "description": "Personal trading journal: notes, pictures, P/L and bar-by-bar replay, synced from MetaTrader 4 and TradingView.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node scripts/demo.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "lightweight-charts": "4.2.0"
+  }
+}

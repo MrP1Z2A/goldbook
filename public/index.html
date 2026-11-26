@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goldbook</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e3b341'/><path d='M9 22V10h9a4 4 0 0 1 0 8H9' fill='none' stroke='%23141414' stroke-width='3'/></svg>">
+  <link rel="stylesheet" href="app.css">
+  <script src="/vendor/lightweight-charts.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/"><span class="logo">G</span>Goldbook</a>
+    <nav>
+      <a href="#/" data-nav="dash">Dashboard</a>
+      <a href="#/trades" data-nav="trades">Trades</a>
+      <a href="#/new" data-nav="new">+ New trade</a>
+      <a href="#/settings" data-nav="settings">Connect</a>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <div id="lightbox" hidden><img alt=""></div>
+  <div id="toast" role="status"></div>
+  <script src="replay.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

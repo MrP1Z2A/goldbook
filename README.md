@@ -1,0 +1,84 @@
+# Goldbook
+
+A personal trading journal that fills itself in. Every trade you take in **MetaTrader 4** shows up automatically with its profit, a chart screenshot at entry and exit, and the candles around it so you can **replay the trade bar by bar**. Add your **TradingView** chart pictures with one paste, write your notes, and see your stats.
+
+Everything runs on your own computer. Your trades and pictures never leave it.
+
+## What it does
+
+- **Automatic MT4 sync** — the included Expert Advisor sends each trade when you open and close it: symbol, side, lots, entry/exit, SL/TP, profit, commission, swap.
+- **Screenshots** — the EA snaps your MT4 chart at entry and at exit.
+- **Replay** — play the trade candle by candle (1×–25×), with entry, exit, SL and TP drawn on the chart and a live P/L, R-multiple, MFE and MAE readout. Keys: <kbd>Space</kbd> play/pause, <kbd>→</kbd>/<kbd>←</kbd> step.
+- **TradingView pictures** — press <kbd>Alt</kbd>+<kbd>S</kbd> on TradingView to copy a snapshot link and paste it on a trade (Goldbook keeps a copy of the image), or copy the chart image and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+- **TradingView alerts (optional)** — alerts sent to the Goldbook webhook appear on the trades they belong to.
+- **Journal** — setup, tags, emotion, rating, mistakes and free notes on every trade.
+- **Win / loss stats** — net P/L, win rate, profit factor, average win/loss, expectancy, average R, equity curve, a monthly P/L calendar, and results by symbol and by setup.
+- **No EA? Import a statement** — MT4's *Save as Report* HTML file imports in one click.
+
+## Start it
+
+1. Install **Node.js** (LTS) from <https://nodejs.org>.
+2. Double-click **`start-goldbook.bat`** (or run `npm install` then `npm start`).
+3. Open <http://127.0.0.1:4848>.
+
+Want to look around first? With Goldbook running, `npm run demo` adds six sample XAUUSD trades you can replay.
+
+## Connect MetaTrader 4
+
+The **Connect** page in the app walks you through this, and its download button gives you the EA with your key already filled in.
+
+1. **Download GoldbookSync.mq4** from the Connect page.
+2. In MT4: **File → Open Data Folder**, copy the file into `MQL4\Experts`, then in the Navigator right-click **Expert Advisors → Refresh**.
+3. **Tools → Options → Expert Advisors** → tick **Allow WebRequest for listed URL** and add `http://127.0.0.1:4848`.
+4. Drag **GoldbookSync** onto one chart, tick **Allow live trading**, OK, and switch **AutoTrading** on.
+   The EA only *reads* your trades. It never opens, modifies or closes anything — MT4 simply won't run any EA without that switch.
+5. In the **Account History** tab right-click → **All History**, so older trades can sync too (the first run sends the last 30 days).
+
+Tips:
+- Keep a chart of each symbol you trade open in MT4; that is what gets screenshotted.
+- Replay candles come from MT4's own history (M5 by default; the EA picks a bigger timeframe automatically for long trades).
+- Goldbook must be running while you trade. If it isn't, the EA retries and catches up later — but screenshots are only taken for trades that just opened/closed.
+
+## Connect TradingView
+
+**Pictures** need nothing set up — paste snapshot links or images on any trade page.
+
+**Alert webhook** (optional, needs a paid TradingView plan, because webhooks are a paid feature):
+
+1. TradingView can only call a public address, so open a tunnel to Goldbook, for example with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/):
+   `cloudflared tunnel --url http://127.0.0.1:4848`
+2. In your alert's **Notifications**, enable **Webhook URL**: `https://<your-tunnel-address>/api/tradingview/webhook`
+3. Paste the message from the Connect page into the alert's **Message** box. It contains your key, e.g.
+   ```json
+   { "key": "YOUR-KEY", "symbol": "{{ticker}}", "price": "{{close}}", "side": "buy", "note": "Your alert text" }
+   ```
+
+Only the webhook answers through the tunnel; every other page refuses requests that come through it, so your journal stays private.
+
+> There is no official TradingView API for reading your charts or drawings, which is why pictures come in as snapshots and replay candles come from MT4.
+
+## Your data
+
+- Everything is stored in the `data` folder: `data/db.json` (trades, notes, settings) and `data/images` (pictures). Back up that folder, or use **Connect → Download backup**.
+- `data/` is in `.gitignore`, so your trades are never committed to GitHub.
+
+## Settings
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `4848` | Port to listen on (update the EA's `InpServerUrl` and the MT4 WebRequest list if you change it) |
+| `GOLDBOOK_DATA` | `./data` | Where trades and pictures are stored |
+| `HOST` / `ALLOW_LAN` | `127.0.0.1` / off | Set `HOST=0.0.0.0 ALLOW_LAN=1` to open Goldbook from your phone on the same Wi-Fi. Anyone on that network can then see it. |
+
+## Project layout
+
+```
+server.js               API + web server (Express)
+lib/db.js               JSON storage, trade fields, images, alerts
+lib/mt4-statement.js    MT4 "Save as Report" parser
+public/                 Web app (plain JS) — app.js, replay.js, app.css
+mt4/GoldbookSync.mq4    MetaTrader 4 Expert Advisor
+scripts/demo.js         Sends sample trades the way the EA does
+```
+
+Times are shown in your **broker's time** (the same clock as MT4). TradingView alert times are UTC; Goldbook converts using the broker offset the EA reports.
