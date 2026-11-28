@@ -12,6 +12,7 @@ Everything runs on your own computer. Your trades and pictures never leave it.
 - **TradingView pictures** — press <kbd>Alt</kbd>+<kbd>S</kbd> on TradingView to copy a snapshot link and paste it on a trade (Goldbook keeps a copy of the image), or copy the chart image and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.
 - **TradingView alerts (optional)** — alerts sent to the Goldbook webhook appear on the trades they belong to.
 - **Journal** — setup, tags, emotion, rating, mistakes and free notes on every trade.
+- **Profit point & loss point** — set the profit you'll stop at and the most you'll lose per day, week or month (on the dashboard). Goldbook tracks your P/L against them, including open trades, tells you when either is reached, and marks those days on the calendar.
 - **Win / loss stats** — net P/L, win rate, profit factor, average win/loss, expectancy, average R, equity curve, a monthly P/L calendar, and results by symbol and by setup.
 - **No EA? Import a statement** — MT4's *Save as Report* HTML file imports in one click.
 

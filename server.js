@@ -154,6 +154,14 @@ app.put('/api/settings', (req, res) => {
   const s = db.settings();
   if (typeof req.body.tvPrefix === 'string') s.tvPrefix = req.body.tvPrefix.trim().toUpperCase();
   if (typeof req.body.symbolMap === 'string') s.symbolMap = req.body.symbolMap.slice(0, 5000);
+  const money = v => (v === '' || v == null ? null : !Number.isFinite(+v) ? undefined : +v === 0 ? null : Math.abs(Math.round(+v * 100) / 100));
+  for (const k of ['profitTarget', 'lossLimit']) {
+    if (!(k in req.body)) continue;
+    const v = money(req.body[k]);
+    if (v === undefined) return res.status(400).json({ error: 'Profit and loss points must be numbers' });
+    s[k] = v;
+  }
+  if (['day', 'week', 'month'].includes(req.body.goalPeriod)) s.goalPeriod = req.body.goalPeriod;
   db.save();
   res.json({ ok: true });
 });

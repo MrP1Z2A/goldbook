@@ -137,7 +137,7 @@ function tradeTable(trades) {
 // ---------- dashboard ----------
 let calMonth = null;
 async function dashboard() {
-  const trades = await api('/trades');
+  const [trades, st] = await Promise.all([api('/trades'), getSettings(true)]);
   if (!trades.length) {
     view.innerHTML = `<div class="card hero"><h1>Welcome to Goldbook</h1>
       <p>Your trades will appear here automatically once MetaTrader 4 is connected.</p>
@@ -155,6 +155,7 @@ async function dashboard() {
       ${kpi('Avg win', fmtMoney(s.avgWin), 'pos')}${kpi('Avg loss', fmtMoney(s.avgLoss), 'neg')}
       ${kpi('Expectancy / trade', fmtMoney(s.expectancy), cls(s.expectancy))}${kpi('Avg R', fmtR(s.avgR), cls(s.avgR))}
     </section>
+    <section class="card" id="goal"></section>
     ${open.length ? `<section class="card"><h2>Open now</h2>${tradeTable(open)}</section>` : ''}
     <section class="grid2">
       <div class="card"><h2>Equity curve</h2>${equitySvg(closed)}</div>
@@ -166,29 +167,112 @@ async function dashboard() {
     </section>
     <section class="card"><h2>Recent trades</h2>${tradeTable(trades.slice(0, 8))}</section>`;
   if (!calMonth) { const last = closed.at(-1); const d = new Date((last ? last.closeTime : Date.now() / 1000) * 1000); calMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
-  renderCalendar(closed);
+  renderCalendar(closed, st);
+  renderGoal(trades, st);
+  // Keep the profit/loss point card live while MT4 syncs in the background.
+  const timer = setInterval(async () => {
+    try { renderGoal(await api('/trades'), settingsCache); } catch { /* server briefly away */ }
+  }, 20000);
+  onLeave(() => clearInterval(timer));
 }
 
-function renderCalendar(closed) {
+// ---------- profit point / loss point ----------
+const PERIOD_NAME = { day: 'Today', week: 'This week', month: 'This month' };
+const brokerNow = st => Math.floor(Date.now() / 1000) + (st.brokerGmtOffset ?? -new Date().getTimezoneOffset() * 60);
+/** Start of the day/week/month (broker time) containing t. Weeks start Monday. */
+function periodStart(t, period) {
+  const d = new Date(t * 1000), y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
+  if (period === 'month') return Date.UTC(y, m, 1) / 1000;
+  if (period === 'week') return Date.UTC(y, m, day - (d.getUTCDay() + 6) % 7) / 1000;
+  return Date.UTC(y, m, day) / 1000;
+}
+function goalState(net, st) {
+  if (st.profitTarget && net >= st.profitTarget) return 'target';
+  if (st.lossLimit && net <= -st.lossLimit) return 'limit';
+  return null;
+}
+
+function renderGoal(trades, st) {
+  const el = $('#goal');
+  if (!el) return;
+  const period = st.goalPeriod || 'day';
+  const set = st.profitTarget || st.lossLimit;
+  const from = periodStart(brokerNow(st), period);
+  const done = trades.filter(t => t.status === 'closed' && t.netProfit != null && t.closeTime >= from);
+  const realized = done.reduce((a, t) => a + t.netProfit, 0);
+  const floating = trades.filter(t => t.status === 'open').reduce((a, t) => a + (t.netProfit || 0), 0);
+  const total = realized + floating;
+  const state = goalState(total, st);
+  const editing = el.dataset.editing === '1' || !set;
+
+  // Bar: loss point on the left, 0 in the middle-ish, profit point on the right.
+  const lo = -(st.lossLimit || Math.max(Math.abs(total), st.profitTarget || 1));
+  const hi = st.profitTarget || Math.max(Math.abs(total), st.lossLimit || 1);
+  const at = v => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+  const zero = at(0), now = at(total);
+  const left = (amount, point) => point ? (amount >= point ? 'reached' : fmtMoney(point - amount).replace('+', '') + ' to go') : 'not set';
+
+  el.className = 'card goal' + (state ? ' ' + state : '');
+  el.innerHTML = `
+    <div class="card-head"><h2>Profit & loss points · ${PERIOD_NAME[period]}</h2>
+      ${set ? `<button class="btn sm" id="goal-edit">${editing ? 'Close' : 'Edit'}</button>` : ''}</div>
+    ${set ? `
+      ${state === 'target' ? '<p class="goal-msg pos"><b>Profit point reached.</b> Lock it in — you planned to stop here.</p>' : ''}
+      ${state === 'limit' ? '<p class="goal-msg neg"><b>Loss point reached.</b> Stop trading for ' + (period === 'day' ? 'today' : 'this ' + period) + ' and protect your account.</p>' : ''}
+      <div class="goal-nums">
+        <div><span>Loss point</span><b class="neg">${st.lossLimit ? fmtMoney(-st.lossLimit) : '—'}</b><small class="muted">${left(-total, st.lossLimit)}</small></div>
+        <div class="mid"><span>${PERIOD_NAME[period]} P/L</span><b class="${cls(total)}">${fmtMoney(total)}</b>
+          <small class="muted">${fmtMoney(realized)} closed${floating ? ` · ${fmtMoney(floating)} open` : ''}</small></div>
+        <div class="r"><span>Profit point</span><b class="pos">${st.profitTarget ? fmtMoney(st.profitTarget) : '—'}</b><small class="muted">${left(total, st.profitTarget)}</small></div>
+      </div>
+      <div class="goal-bar" role="img" aria-label="P/L ${fmtMoney(total)} between loss point and profit point">
+        <div class="fill ${total < 0 ? 'neg' : 'pos'}" style="left:${Math.min(zero, now)}%;width:${Math.abs(now - zero)}%"></div>
+        <div class="zero" style="left:${zero}%"></div><div class="marker" style="left:${now}%"></div>
+      </div>` : '<p class="muted">Set the profit you want to stop at and the most you are willing to lose. Goldbook tracks your P/L against them and tells you when to stop.</p>'}
+    ${editing ? `
+      <form id="goal-form" class="goal-form">
+        <label>Profit point<input name="profitTarget" type="number" min="0" step="any" value="${st.profitTarget ?? ''}" placeholder="e.g. 300"></label>
+        <label>Loss point<input name="lossLimit" type="number" min="0" step="any" value="${st.lossLimit ?? ''}" placeholder="e.g. 150"></label>
+        <label>Per<select name="goalPeriod">${Object.keys(PERIOD_NAME).map(p => `<option value="${p}" ${p === period ? 'selected' : ''}>${{ day: 'Day', week: 'Week', month: 'Month' }[p]}</option>`).join('')}</select></label>
+        <button class="btn primary">Save</button>
+      </form>
+      <p class="muted"><small>Amounts in account currency, after commission and swap. Includes open trades' floating P/L. Leave a box empty to switch that point off.</small></p>` : ''}`;
+
+  $('#goal-edit', el)?.addEventListener('click', () => { el.dataset.editing = editing ? '' : '1'; renderGoal(trades, st); });
+  $('#goal-form', el)?.addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await api('/settings', { method: 'PUT', body: readForm(e.target) });
+      const fresh = await getSettings(true);
+      el.dataset.editing = '';
+      renderGoal(trades, fresh);
+      renderCalendar(trades.filter(t => t.status === 'closed' && t.netProfit != null), fresh);
+      toast('Profit & loss points saved');
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+function renderCalendar(closed, st = {}) {
   const el = $('#cal');
   const daily = new Map();
   for (const t of closed) { const k = fmtDay(t.closeTime); const d = daily.get(k) || { net: 0, n: 0 }; d.net += t.netProfit; d.n++; daily.set(k, d); }
   const first = new Date(calMonth), y = first.getUTCFullYear(), m = first.getUTCMonth();
   const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   const lead = (first.getUTCDay() + 6) % 7; // Monday first
+  const hit = net => ((st.goalPeriod || 'day') === 'day' ? goalState(net, st) : null);
   let monthNet = 0, cells = '';
   for (let i = 0; i < lead; i++) cells += '<div class="day empty"></div>';
   for (let d = 1; d <= days; d++) {
     const key = new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10), v = daily.get(key);
     if (v) monthNet += v.net;
     cells += v
-      ? `<div class="day has ${cls(v.net)}" data-href="#/trades?day=${key}" title="${v.n} trade(s)"><span>${d}</span><b>${fmtMoney(v.net)}</b><small>${v.n} tr</small></div>`
+      ? `<div class="day has ${cls(v.net)}" data-href="#/trades?day=${key}" title="${v.n} trade(s)${hit(v.net) ? ' · ' + (hit(v.net) === 'target' ? 'profit point reached' : 'loss point hit') : ''}"><span>${d}${hit(v.net) ? `<i class="hit ${hit(v.net)}">${hit(v.net) === 'target' ? '✓' : '✕'}</i>` : ''}</span><b>${fmtMoney(v.net)}</b><small>${v.n} tr</small></div>`
       : `<div class="day"><span>${d}</span></div>`;
   }
   el.innerHTML = `<div class="card-head"><h2>${first.toLocaleString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })} <span class="${cls(monthNet)}">${fmtMoney(monthNet)}</span></h2>
     <div><button class="btn sm" data-m="-1">‹</button><button class="btn sm" data-m="1">›</button></div></div>
     <div class="cal"><div class="dow">Mon</div><div class="dow">Tue</div><div class="dow">Wed</div><div class="dow">Thu</div><div class="dow">Fri</div><div class="dow">Sat</div><div class="dow">Sun</div>${cells}</div>`;
-  $$('[data-m]', el).forEach(b => b.onclick = () => { const d = new Date(calMonth); calMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + +b.dataset.m, 1); renderCalendar(closed); });
+  $$('[data-m]', el).forEach(b => b.onclick = () => { const d = new Date(calMonth); calMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + +b.dataset.m, 1); renderCalendar(closed, st); });
 }
 
 // ---------- trades list ----------

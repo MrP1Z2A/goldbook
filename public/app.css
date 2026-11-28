@@ -103,6 +103,24 @@ textarea { resize: vertical; }
 .day.has.pos { background: var(--pos-bg); } .day.has.neg { background: var(--neg-bg); }
 .day.has.pos b { color: var(--pos); } .day.has.neg b { color: var(--neg); }
 
+.goal.target { border-color: var(--pos); } .goal.limit { border-color: var(--neg); }
+.goal-msg { margin: 0 0 12px; padding: 8px 12px; border-radius: 7px; }
+.goal-msg.pos { background: var(--pos-bg); } .goal-msg.neg { background: var(--neg-bg); }
+.goal-nums { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; font-variant-numeric: tabular-nums; }
+.goal-nums div { display: flex; flex-direction: column; }
+.goal-nums .mid { align-items: center; text-align: center; } .goal-nums .r { align-items: flex-end; }
+.goal-nums span { color: var(--muted); font-size: 12px; }
+.goal-nums b { font-size: 20px; }
+.goal-bar { position: relative; height: 10px; margin: 12px 0 4px; border-radius: 5px; background: linear-gradient(90deg, var(--neg-bg), var(--panel2) 50%, var(--pos-bg)); }
+.goal-bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
+.goal-bar .fill.pos { background: var(--pos); } .goal-bar .fill.neg { background: var(--neg); }
+.goal-bar .zero { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--muted); }
+.goal-bar .marker { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text); border: 2px solid var(--panel); }
+.goal-form { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 14px; }
+.goal-form .btn { margin-bottom: 10px; }
+.day span { display: flex; justify-content: space-between; }
+.hit { font-style: normal; font-weight: 700; } .hit.target { color: var(--pos); } .hit.limit { color: var(--neg); }
+
 .trade-head { display: flex; justify-content: space-between; gap: 16px; align-items: center; flex-wrap: wrap; }
 .trade-head p { margin: 4px 0 0; }
 .big { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.1; }
@@ -148,5 +166,7 @@ textarea { resize: vertical; }
   main { padding: 16px; }
   .top { padding: 10px 16px; gap: 12px; }
   .row3 { grid-template-columns: 1fr 1fr; }
+  .goal-form { grid-template-columns: 1fr 1fr; }
+  .goal-nums b { font-size: 16px; }
   .big { text-align: left; }
 }
