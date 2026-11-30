@@ -96,7 +96,70 @@ async function tradePicture(t) {
   } finally { rp.destroy(); box.remove(); }
 }
 
-// While Goldbook is open in a browser, save a picture of each newly closed trade (winners by default).
+// ---------- desktop app: your signed-in TradingView docked beside Goldbook ----------
+const desktop = window.goldbookDesktop || null;
+const tv = { view: null, ready: false };
+const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+const tvOpen = () => !!desktop && !$('#tvdock').hidden;
+
+function setTvPanel(open) {
+  if (!desktop) return;
+  $('#tvdock').hidden = $('#tvsplit').hidden = !open;
+  $('#tvtoggle').classList.toggle('on', open);
+  pref('gb-tv-open', open ? '1' : '0');
+  if (open && !tv.view) {
+    const w = document.createElement('webview');
+    w.setAttribute('partition', 'persist:tradingview');
+    w.setAttribute('allowpopups', '');
+    w.setAttribute('webpreferences', 'backgroundThrottling=no');
+    w.setAttribute('src', 'https://www.tradingview.com/chart/?symbol=' + encodeURIComponent(pref('gb-tv-symbol') || 'OANDA:XAUUSD'));
+    w.addEventListener('dom-ready', () => { tv.ready = true; });
+    $('#tvdock').appendChild(w);
+    tv.view = w;
+  }
+}
+
+// Show a symbol in the panel (opens it if needed).
+function showInTradingView(sym) {
+  if (!desktop) return openMyTradingView(sym);
+  pref('gb-tv-symbol', sym);
+  if (tv.view) { tv.ready = false; tv.view.loadURL('https://www.tradingview.com/chart/?symbol=' + encodeURIComponent(sym)); }
+  setTvPanel(true);
+}
+
+// Photo of the TradingView panel. With `symbol`, only if TradingView is showing that symbol.
+async function tradingViewPhoto(symbol) {
+  if (!tvOpen() || !tv.view || !tv.ready) return null;
+  if (symbol) {
+    const base = symbol.split(':').pop().toUpperCase();
+    if (!String(tv.view.getTitle() || '').toUpperCase().includes(base)) return null;
+  }
+  return desktop.captureTradingView(tv.view.getWebContentsId());
+}
+
+function setupDesktop() {
+  if (!desktop) return;
+  document.body.classList.add('desktop');
+  const w = Number(pref('gb-tv-width'));
+  if (w > 300) document.body.style.setProperty('--tvw', w + 'px');
+  $('#tvtoggle').hidden = false;
+  $('#tvtoggle').onclick = () => setTvPanel(!tvOpen());
+  setTvPanel(pref('gb-tv-open') !== '0');
+  // Drag the divider to resize the panel.
+  $('#tvsplit').onpointerdown = e => {
+    e.preventDefault();
+    document.body.classList.add('dragging');
+    const move = ev => {
+      const px = Math.max(320, Math.min(window.innerWidth - 380, window.innerWidth - ev.clientX));
+      document.body.style.setProperty('--tvw', px + 'px');
+      pref('gb-tv-width', String(Math.round(px)));
+    };
+    const up = () => { document.body.classList.remove('dragging'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  };
+}
+
+// While Goldbook is open, save a picture of each newly closed trade (winners by default).
 let autoBusy = false;
 const autoFailed = new Set();
 async function autoChartPictures() {
@@ -111,8 +174,15 @@ async function autoChartPictures() {
     for (const s of due.slice(0, 5)) {
       try {
         const t = await api('/trades/' + s.id);
-        await api(`/trades/${t.id}/images`, { body: { kind: 'auto-chart', dataUrl: await tradePicture(t) } });
-        toast(`Saved a chart picture of ${t.symbol} ${fmtMoney(t.netProfit)}`);
+        // Desktop app: photograph your real TradingView if it shows this symbol and the trade just closed;
+        // otherwise Goldbook draws the chart itself.
+        const nowBroker = Date.now() / 1000 + off;
+        const photo = nowBroker - t.closeTime < 600 ? await tradingViewPhoto(tvSymbol(t.symbol, st)).catch(() => null) : null;
+        await api(`/trades/${t.id}/images`, { body: {
+          kind: 'auto-chart', dataUrl: photo || await tradePicture(t),
+          caption: photo ? 'TradingView at close (auto)' : 'Chart at close (auto)',
+        } });
+        toast(`Saved a ${photo ? 'TradingView photo' : 'chart picture'} of ${t.symbol} ${fmtMoney(t.netProfit)}`);
       } catch (e) { autoFailed.add(s.id); console.warn('Chart picture failed', s.id, e); }
     }
   } catch (e) { console.warn('Chart pictures', e); } finally { autoBusy = false; }
@@ -135,7 +205,7 @@ async function route() {
   const [re, fn, nav] = routes.find(([re]) => re.test(hash)) || routes[0];
   $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === nav));
   view.innerHTML = '<p class="muted pad">Loading…</p>';
-  try { await fn(...(hash.match(re) || []).slice(1)); window.scrollTo(0, 0); }
+  try { await fn(...(hash.match(re) || []).slice(1)); window.scrollTo(0, 0); view.scrollTop = 0; }
   catch (e) { view.innerHTML = `<div class="card"><p class="neg">${esc(e.message)}</p></div>`; }
 }
 window.addEventListener('hashchange', route);
@@ -453,15 +523,16 @@ async function tradeDetail(id) {
 
     <section class="card">
       <div class="card-head"><h2>Pictures</h2>
-        <div>${hasBars && t.status === 'closed' ? '<button class="btn" id="snap">Save chart picture</button> ' : ''}<label class="btn">Upload<input type="file" id="up" accept="image/*" multiple hidden></label></div></div>
+        <div>${desktop ? '<button class="btn" id="tvphoto">Photo of my TradingView</button> ' : ''}${hasBars && t.status === 'closed' ? '<button class="btn" id="snap">Save chart picture</button> ' : ''}<label class="btn">Upload<input type="file" id="up" accept="image/*" multiple hidden></label></div></div>
       <div class="drop" id="drop"><span>Paste a chart image (<kbd>Ctrl</kbd>+<kbd>V</kbd>), paste a TradingView snapshot link, or drop files here.</span>
         <form id="tvform" class="tv-inline"><input name="link" placeholder="https://www.tradingview.com/x/…"><button class="btn">Add snapshot</button></form></div>
       <div class="gallery" id="gallery"></div>
     </section>
 
     <section class="card">
-      <div class="card-head"><h2>TradingView</h2><div><button class="btn" id="livechart">Show live ${esc(tvSym)} chart</button>
-        <button class="btn" id="mytv">Open my TradingView ↗</button></div></div>
+      <div class="card-head"><h2>TradingView</h2><div>${desktop
+        ? `<button class="btn" id="mytv">Show ${esc(tvSym)} in my TradingView</button>`
+        : `<button class="btn" id="livechart">Show live ${esc(tvSym)} chart</button> <button class="btn" id="mytv">Open my TradingView ↗</button>`}</div></div>
       <div id="tvlive" class="tv-trade" hidden></div>
       ${t.alerts.length ? `<table class="tbl"><thead><tr><th>Alert time (UTC)</th><th>Symbol</th><th>Side</th><th>Price</th><th>Message</th></tr></thead><tbody>
         ${t.alerts.map(a => `<tr><td>${fmtTime(a.receivedAt)}</td><td>${esc(a.symbol)}</td><td>${esc(a.side)}</td><td>${a.price ?? ''}</td><td>${esc(a.message)}</td></tr>`).join('')}</tbody></table>`
@@ -535,8 +606,15 @@ async function tradeDetail(id) {
   if ($('#snap')) $('#snap').onclick = async () => {
     try { await addImage({ dataUrl: await tradePicture(t), caption: 'Chart picture' }); } catch (e) { toast(e.message, true); }
   };
-  $('#mytv').onclick = () => openMyTradingView(tvSym);
-  $('#livechart').onclick = e => {
+  $('#mytv').onclick = () => showInTradingView(tvSym);
+  if ($('#tvphoto')) $('#tvphoto').onclick = async () => {
+    try {
+      const shot = await tradingViewPhoto();
+      if (!shot) return toast('Open the TradingView panel first (TradingView button, top right)', true);
+      await addImage({ dataUrl: shot, caption: 'TradingView photo' });
+    } catch (e) { toast(e.message, true); }
+  };
+  if ($('#livechart')) $('#livechart').onclick = e => {
     const box = $('#tvlive');
     if (!box.hidden) { box.hidden = true; box.innerHTML = ''; e.target.textContent = `Show live ${tvSym} chart`; return; }
     box.hidden = false; e.target.textContent = 'Hide live chart';
@@ -569,6 +647,14 @@ async function tradeDetail(id) {
 async function chartView() {
   const [st, trades] = await Promise.all([getSettings(), api('/trades')]);
   const sym = tvSymbol(trades[0]?.symbol || 'XAUUSD', st);
+  if (desktop) {
+    // Desktop app: your own TradingView fills the window.
+    setTvPanel(true);
+    document.body.classList.add('tv-wide');
+    onLeave(() => document.body.classList.remove('tv-wide'));
+    view.innerHTML = '';
+    return;
+  }
   view.innerHTML = `
     <div class="page-head"><h1>Chart</h1><button class="btn primary" id="mytv">Open my TradingView ↗</button></div>
     <p class="muted tv-note">Live TradingView chart — change the symbol in its top-left corner. This embedded chart can't sign in to your TradingView account (TradingView doesn't allow it), so your own layouts, indicators and drawings aren't here. <b>Open my TradingView</b> opens your signed-in TradingView in its own window; sign in there once and it stays signed in.</p>
@@ -636,7 +722,7 @@ async function settingsView() {
       <h3>Chart pictures</h3>
       <p>On TradingView press <kbd>Alt</kbd>+<kbd>S</kbd> (or the camera icon → <b>Copy link</b>) and paste the link on a trade page — Goldbook downloads and keeps the picture. Or use <b>Copy image</b> and press <kbd>Ctrl</kbd>+<kbd>V</kbd> on the trade page.</p>
       <h3>Automatic chart picture</h3>
-      <p class="muted">When a trade closes, Goldbook draws its chart (entry, exit, SL, TP and the result) from the MT4 candles and saves it to the trade's pictures. It works while Goldbook is open in a browser tab; trades that close while it's closed get their picture the next time you open it.</p>
+      <p class="muted">When a trade closes, Goldbook saves a picture to the trade. In the desktop app it photographs your TradingView panel if it's showing that symbol; otherwise it draws the chart (entry, exit, SL, TP and the result) from the MT4 candles. Trades that close while Goldbook is closed get a drawn picture the next time you open it.</p>
       <div class="row2"><label>Save a picture for
         <select id="autochart">
           <option value="wins"${(st.autoChart?.mode || 'wins') === 'wins' ? ' selected' : ''}>Winning trades</option>
@@ -682,6 +768,7 @@ async function settingsView() {
   };
 }
 
+setupDesktop();
 route();
 autoChartPictures();
-setInterval(autoChartPictures, 20000);
+setInterval(autoChartPictures, desktop ? 5000 : 20000); // desktop: photo soon after the close

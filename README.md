@@ -10,8 +10,8 @@ Everything runs on your own computer. Your trades and pictures never leave it.
 - **Screenshots** — the EA snaps your MT4 chart at entry and at exit.
 - **Replay** — play the trade candle by candle (1×–25×), with entry, exit, SL and TP drawn on the chart and a live P/L, R-multiple, MFE and MAE readout. Keys: <kbd>Space</kbd> play/pause, <kbd>→</kbd>/<kbd>←</kbd> step.
 - **TradingView pictures** — press <kbd>Alt</kbd>+<kbd>S</kbd> on TradingView to copy a snapshot link and paste it on a trade (Goldbook keeps a copy of the image), or copy the chart image and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.
-- **Live TradingView chart** — the **Chart** page (and each trade page) shows a live TradingView chart. It can't sign in to your TradingView account; **Open my TradingView** opens your signed-in TradingView in its own window. This page loads TradingView's chart in your browser.
-- **Automatic chart picture** — when a trade closes, Goldbook draws its chart (entry, exit, SL, TP, result) and saves it to the trade. Winning trades by default; change it under **Connect → TradingView**. Works while Goldbook is open in a browser tab.
+- **Your TradingView inside Goldbook** — the desktop app docks your real, signed-in TradingView (your layouts, indicators and drawings) beside Goldbook. The **TradingView** button (top right) shows or hides it; drag the divider to resize; the **Chart** page gives it the whole window. In a web browser this isn't possible (TradingView forbids it), so there you get TradingView's anonymous live chart instead.
+- **Automatic chart picture** — when a trade closes, Goldbook saves a picture of it: in the desktop app a photo of your TradingView panel if it's showing that symbol, otherwise a chart Goldbook draws from the MT4 candles (entry, exit, SL, TP, result). Winning trades by default; change it under **Connect → TradingView**.
 - **TradingView alerts (optional)** — alerts sent to the Goldbook webhook appear on the trades they belong to.
 - **Journal** — setup, tags, emotion, rating, mistakes and free notes on every trade.
 - **Win / loss stats** — net P/L, win rate, profit factor, average win/loss, expectancy, average R, equity curve, a monthly P/L calendar, and results by symbol and by setup.
@@ -20,8 +20,10 @@ Everything runs on your own computer. Your trades and pictures never leave it.
 ## Start it
 
 1. Install **Node.js** (LTS) from <https://nodejs.org>.
-2. Double-click **`start-goldbook.bat`** (or run `npm install` then `npm start`).
-3. Open <http://127.0.0.1:4848>.
+2. Double-click **`start-goldbook.bat`** — the first run installs everything, then the Goldbook app opens. (Or run `npm install`, then `npm run app`.)
+3. Click **TradingView** at the top right and sign in to your TradingView account in that panel once; it stays signed in.
+
+Goldbook runs while the app is open, so keep it open (minimised is fine) while you trade. Prefer a web browser? `npm start` and open <http://127.0.0.1:4848>.
 
 Want to look around first? With Goldbook running, `npm run demo` adds six sample XAUUSD trades you can replay.
 
@@ -80,6 +82,7 @@ server.js               API + web server (Express)
 lib/db.js               JSON storage, trade fields, images, alerts
 lib/mt4-statement.js    MT4 "Save as Report" parser
 public/                 Web app (plain JS) — app.js, replay.js, app.css
+desktop/                Desktop app (Electron): window, TradingView panel, photos
 mt4/GoldbookSync.mq4    MetaTrader 4 Expert Advisor
 scripts/demo.js         Sends sample trades the way the EA does
 ```

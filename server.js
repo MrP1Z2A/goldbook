@@ -137,7 +137,7 @@ app.post('/api/trades/:id/images', async (req, res, next) => {
       const existing = t.images.find(i => i.kind === 'auto-chart');
       t.autoChart = true;
       if (existing) { db.save(); return res.json({ ...existing, src: db.imageSrc(existing) }); }
-      img = db.saveDataUrl(req.body.dataUrl, { kind: 'auto-chart', caption: 'Chart at close (auto)' });
+      img = db.saveDataUrl(req.body.dataUrl, { kind: 'auto-chart', caption: String(req.body.caption || 'Chart at close (auto)').slice(0, 200) });
     } else {
       img = db.saveDataUrl(req.body.dataUrl, { kind: 'upload', caption: String(req.body.caption || '').slice(0, 200) });
     }

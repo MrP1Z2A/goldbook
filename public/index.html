@@ -18,8 +18,13 @@
       <a href="#/new" data-nav="new">+ New trade</a>
       <a href="#/settings" data-nav="settings">Connect</a>
     </nav>
+    <button class="btn tv-toggle" id="tvtoggle" hidden title="Show or hide your TradingView beside Goldbook">TradingView</button>
   </header>
-  <main id="view"></main>
+  <div class="shell">
+    <main id="view"></main>
+    <div id="tvsplit" hidden title="Drag to resize"></div>
+    <aside id="tvdock" hidden></aside>
+  </div>
   <div id="lightbox" hidden><img alt=""></div>
   <div id="toast" role="status"></div>
   <script src="replay.js"></script>

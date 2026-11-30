@@ -5,6 +5,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "app": "electron .",
     "start": "node server.js",
     "demo": "node scripts/demo.js"
   },
@@ -14,5 +15,9 @@
   "dependencies": {
     "express": "^4.21.2",
     "lightweight-charts": "4.2.0"
-  }
+  },
+  "devDependencies": {
+    "electron": "45.3.2"
+  },
+  "main": "desktop/main.js"
 }
