@@ -35,7 +35,7 @@ The **Connect** page in the app walks you through this, and its download button 
 2. In MT4: **File → Open Data Folder**, copy the file into `MQL4\Experts`, then in the Navigator right-click **Expert Advisors → Refresh**.
 3. **Tools → Options → Expert Advisors** → tick **Allow WebRequest for listed URL** and add `http://127.0.0.1` (no port — MT4 rejects custom ports with error 5200, so Goldbook also answers on port 80 for the EA).
 4. Drag **GoldbookSync** onto one chart, tick **Allow live trading**, OK, and switch **AutoTrading** on.
-   By default the EA only *reads* your trades. It opens, changes or closes orders only if you set its input **InpAllowTrading** to `true` and then do it from Goldbook's **Trade** page.
+   The EA only *reads* your trades. It never opens, modifies or closes anything — MT4 simply won't run any EA without that switch.
 5. In the **Account History** tab right-click → **All History**, so older trades can sync too (the first run sends the last 30 days).
 
 Tips:
@@ -50,13 +50,11 @@ The **Report** page writes a **daily, weekly or monthly** review of your trading
 
 It needs an Anthropic API key: create one at console.anthropic.com and paste it under **Connect → Claude**. The key stays in the `data` folder on this computer (never shown again, not in backups). Writing a report sends that period's trades and notes to Anthropic and is billed to your key, usually a few cents.
 
-## Trade from Goldbook
+## Position size calculator
 
-The **Trade** page has a position size calculator and an order ticket, so MT4 can stay minimised.
+The **Calculator** page works out the lot size for gold and currency pairs. Pick the symbol and Buy or Sell, then enter the **entry price**, **stop loss price**, optional take profit, and your risk as **%** of your balance or as an **amount** (each fills in the other).
 
-- **Position size** — pick the symbol (gold or any currency pair in MT4's Market Watch), Buy or Sell, market/limit/stop, then enter the entry, stop loss, optional take profit and your risk as **%** or as an **amount**. Goldbook uses your broker's real contract size and tick value from MT4, rounds the lots *down* to the broker's lot step, and shows the money at risk, the reward and R:R at the take profit, and the margin needed. Without MT4 connected it uses standard sizes (USD account) for gold and USD pairs.
-- **Placing orders** — in MT4 open the GoldbookSync settings → **Inputs** → set **InpAllowTrading** to `true` (AutoTrading on, *Allow live trading* ticked). The order button then sends the order to MT4 after you confirm it, and shows MT4's answer. Open positions and pending orders are listed with **Save SL/TP**, **Close** and **Cancel**.
-- **Safety** — orders are only accepted from the Goldbook page on this computer, only while MT4 is connected, and expire after 15 seconds if MT4 doesn't pick them up, so nothing fires later by surprise. Try it on a demo account first.
+It shows the lot size, rounded *down* to the broker's lot step so you never risk more than you asked, plus the money at risk, the reward and R:R at the take profit, and the margin needed. With MT4 running the GoldbookSync EA it uses your balance and your broker's exact contract size and tick value; without it, standard sizes (USD account): gold 100 oz per lot, currency pairs 100,000 per lot. Commission isn't included.
 
 ## Connect TradingView
 
