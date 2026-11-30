@@ -18,11 +18,13 @@ input bool            InpScreenshots = true;                    // Screenshot th
 input int             InpShotWidth   = 1600;
 input int             InpShotHeight  = 900;
 input int             InpPollSeconds = 3;
+input int             InpResendDays  = 0;                       // Re-send trades closed in the last N days (refreshes their replay candles)
 
 int      g_known[];      // open tickets already sent
 datetime g_lastClose;    // newest close time already sent
 string   g_gvName;
 datetime g_lastErrPrint = 0;
+int      g_waitTicks = 0;  // timer ticks spent waiting for MT4 to download candles
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -35,6 +37,7 @@ int OnInit()
    g_gvName = "goldbook_last_" + IntegerToString(AccountNumber());
    if(GlobalVariableCheck(g_gvName)) g_lastClose = (datetime)GlobalVariableGet(g_gvName);
    else                              g_lastClose = TimeCurrent() - InpHistoryDays * 86400;
+   if(InpResendDays > 0) g_lastClose = MathMin(g_lastClose, TimeCurrent() - InpResendDays * 86400);
    ArrayResize(g_known, 0);
    EventSetTimer(MathMax(1, InpPollSeconds));
    Print("GoldbookSync started. Sending trades closed after ", TimeToString(g_lastClose), " to ", InpServerUrl);
@@ -88,8 +91,18 @@ void SyncClosed()
       datetime ct     = OrderCloseTime();
       bool     fresh  = (TimeCurrent() - ct) < 300; // only screenshot trades that just closed
 
-      string shot = (InpScreenshots && fresh) ? Screenshot(sym, ticket, "exit") : "";
       string bars = BarsJson(sym, ot, ct);
+      if(bars == "WAIT")
+      {
+         // MT4 hasn't downloaded candles up to this trade yet (common when the replay timeframe
+         // isn't the chart's own). Asking for them starts the download; try again next timer,
+         // and after about a minute send the trade without candles rather than hold everything up.
+         // Return (not break) so g_lastClose can't move past this trade.
+         if(++g_waitTicks * MathMax(1, InpPollSeconds) < 60) return;
+         bars = "";
+      }
+      g_waitTicks = 0;
+      string shot = (InpScreenshots && fresh) ? Screenshot(sym, ticket, "exit") : "";
       if(!OrderSelect(ticket, SELECT_BY_TICKET, MODE_HISTORY)) continue;
       if(!Post("/api/mt4/sync", TradeJson(true, bars, shot, "exit")))
          return; // keep g_lastClose so everything is retried (the server ignores duplicates)
@@ -159,7 +172,8 @@ string BarsJson(string sym, datetime openT, datetime closeT)
    }
 
    int avail = iBars(sym, tf);
-   if(avail < 10) return "";                     // history not loaded yet
+   if(avail < 10) return "WAIT";                 // history not loaded yet
+   if(iTime(sym, tf, 0) < closeT - tf * 60) return "WAIT"; // history stops before the trade closed: stale
    int startShift = iBarShift(sym, tf, openT, false);
    int endShift   = iBarShift(sym, tf, closeT, false);
    if(startShift < 0 || endShift < 0) return "";

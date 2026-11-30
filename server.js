@@ -93,7 +93,7 @@ app.get('/api/trades', (req, res) => res.json(db.listTrades()));
 app.get('/api/trades/:id', (req, res) => {
   const t = db.getTrade(req.params.id);
   if (!t) return res.status(404).json({ error: 'Trade not found' });
-  res.json({ ...t, images: t.images.map(i => ({ ...i, src: db.imageSrc(i) })), alerts: db.alertsNear(t) });
+  res.json({ ...t, bars: db.barsOk(t) ? t.bars : null, images: t.images.map(i => ({ ...i, src: db.imageSrc(i) })), alerts: db.alertsNear(t) });
 });
 
 app.post('/api/trades', (req, res) => {
@@ -132,6 +132,12 @@ app.post('/api/trades/:id/images', async (req, res, next) => {
       } catch {
         img = { id: db.newId(), file: null, ...meta, url: snap.png, page: snap.page, createdAt: Math.floor(Date.now() / 1000) };
       }
+    } else if (req.body.kind === 'auto-chart') {
+      // Picture Goldbook draws itself when a trade closes; one per trade, even if two tabs race.
+      const existing = t.images.find(i => i.kind === 'auto-chart');
+      t.autoChart = true;
+      if (existing) { db.save(); return res.json({ ...existing, src: db.imageSrc(existing) }); }
+      img = db.saveDataUrl(req.body.dataUrl, { kind: 'auto-chart', caption: 'Chart at close (auto)' });
     } else {
       img = db.saveDataUrl(req.body.dataUrl, { kind: 'upload', caption: String(req.body.caption || '').slice(0, 200) });
     }
@@ -164,6 +170,9 @@ app.put('/api/settings', (req, res) => {
       const v = Math.abs(Number(req.body.goals[p + k]));
       if (Number.isFinite(v) && v > 0) s.goals[p + k] = Math.round(v * 100) / 100;
     }
+  }
+  if (['wins', 'all', 'off'].includes(req.body.autoChartMode)) {
+    s.autoChart = { ...s.autoChart, mode: req.body.autoChartMode };
   }
   db.save();
   res.json({ ok: true });

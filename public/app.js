@@ -47,6 +47,77 @@ function tvSymbol(symbol, st) {
   return st.tvPrefix ? `${st.tvPrefix}:${base}` : base;
 }
 
+// ---------- TradingView live chart (TradingView's free embeddable widget) ----------
+const dark = () => !matchMedia('(prefers-color-scheme: light)').matches;
+function tvWidget(el, symbol, interval = '15') {
+  el.innerHTML = '<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div>';
+  const s = document.createElement('script');
+  s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+  s.async = true;
+  s.textContent = JSON.stringify({
+    autosize: true, symbol, interval, timezone: 'Etc/UTC', theme: dark() ? 'dark' : 'light', style: '1', locale: 'en',
+    allow_symbol_change: true, calendar: false, support_host: 'https://www.tradingview.com',
+  });
+  el.firstChild.appendChild(s);
+}
+
+// ---------- chart picture of a trade (drawn by Goldbook from the MT4 candles) ----------
+async function tradePicture(t) {
+  const W = 1200, H = 600, HEAD = 64;
+  const box = document.createElement('div');
+  box.style.cssText = `position:fixed;left:-20000px;top:0;width:${W}px;height:${H}px`;
+  document.body.appendChild(box);
+  const rp = new TradeReplay(box, t);
+  try {
+    rp.showAll();
+    // Frame the trade: some context before the entry, a little after the exit.
+    const span = Math.max(1, rp.exitIdx - rp.entryIdx);
+    rp.chart.timeScale().setVisibleLogicalRange({ from: rp.entryIdx - Math.max(30, span), to: rp.exitIdx + Math.max(8, span / 3) });
+    await new Promise(r => setTimeout(r, 80));
+    const shot = rp.chart.takeScreenshot();
+    const k = shot.width / W, css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const c = document.createElement('canvas');
+    c.width = shot.width; c.height = shot.height + HEAD * k;
+    const g = c.getContext('2d');
+    g.scale(k, k);
+    g.fillStyle = css('--panel'); g.fillRect(0, 0, W, HEAD);
+    g.textBaseline = 'middle';
+    g.fillStyle = css('--text'); g.font = '700 22px system-ui, Segoe UI, sans-serif';
+    const title = `${t.symbol}  ${t.side.toUpperCase()}  ${t.lots ?? ''} lots`;
+    g.fillText(title, 18, 24);
+    g.fillStyle = css('--muted'); g.font = '14px system-ui, Segoe UI, sans-serif';
+    g.fillText(`${fmtTime(t.openTime)} → ${fmtTime(t.closeTime)} · Entry ${t.openPrice} · Exit ${t.closePrice}${t.sl ? ' · SL ' + t.sl : ''}${t.tp ? ' · TP ' + t.tp : ''}`, 18, 48);
+    g.textAlign = 'right';
+    g.fillStyle = t.netProfit >= 0 ? css('--pos') : css('--neg'); g.font = '700 26px system-ui, Segoe UI, sans-serif';
+    g.fillText(fmtMoney(t.netProfit) + (t.rMultiple != null ? '  ' + fmtR(t.rMultiple) : ''), W - 18, HEAD / 2);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(shot, 0, HEAD * k);
+    return c.toDataURL('image/png');
+  } finally { rp.destroy(); box.remove(); }
+}
+
+// While Goldbook is open in a browser, save a picture of each newly closed trade (winners by default).
+let autoBusy = false;
+const autoFailed = new Set();
+async function autoChartPictures() {
+  if (autoBusy) return;
+  autoBusy = true;
+  try {
+    const st = await getSettings(true), ac = st.autoChart || {};
+    if (!ac.mode || ac.mode === 'off') return;
+    const off = st.brokerGmtOffset ?? 0;
+    const due = (await api('/trades')).filter(t => t.status === 'closed' && t.hasBars && !t.autoChart && t.netProfit != null
+      && !autoFailed.has(t.id) && (ac.mode === 'all' || t.netProfit > 0) && t.closeTime - off >= (ac.since || 0));
+    for (const s of due.slice(0, 5)) {
+      try {
+        const t = await api('/trades/' + s.id);
+        await api(`/trades/${t.id}/images`, { body: { kind: 'auto-chart', dataUrl: await tradePicture(t) } });
+        toast(`Saved a chart picture of ${t.symbol} ${fmtMoney(t.netProfit)}`);
+      } catch (e) { autoFailed.add(s.id); console.warn('Chart picture failed', s.id, e); }
+    }
+  } catch (e) { console.warn('Chart pictures', e); } finally { autoBusy = false; }
+}
+
 // ---------- router ----------
 let cleanups = [];
 const onLeave = fn => cleanups.push(fn);
@@ -55,6 +126,7 @@ const routes = [
   [/^#\/trades(?:\?(.*))?$/, tradesList, 'trades'],
   [/^#\/trade\/(\w+)$/, tradeDetail, 'trades'],
   [/^#\/new$/, newTrade, 'new'],
+  [/^#\/chart$/, chartView, 'chart'],
   [/^#\/settings$/, settingsView, 'settings'],
 ];
 async function route() {
@@ -368,7 +440,9 @@ async function tradeDetail(id) {
         </div>
         <div id="readout" class="readout"></div>`
       : `<div class="empty-chart"><p><b>No price bars for this trade yet.</b></p>
-          <p class="muted">Trades synced by the Goldbook EA in MT4 include the candles around the trade, so you can replay them here. Statement imports and manual trades don't — add your TradingView screenshots below instead.</p></div>`}
+          <p class="muted">${t.source === 'manual'
+            ? 'Trades added by hand have no candles — add your TradingView screenshots below instead.'
+            : 'MT4 hadn\'t sent usable candles for this trade. To fetch them, open the GoldbookSync EA\'s inputs in MT4 and set <b>Re-send trades closed in the last N days</b> to cover it.'}</p></div>`}
     </section>
 
     <form id="tf" class="grid2">
@@ -379,14 +453,16 @@ async function tradeDetail(id) {
 
     <section class="card">
       <div class="card-head"><h2>Pictures</h2>
-        <label class="btn">Upload<input type="file" id="up" accept="image/*" multiple hidden></label></div>
+        <div>${hasBars && t.status === 'closed' ? '<button class="btn" id="snap">Save chart picture</button> ' : ''}<label class="btn">Upload<input type="file" id="up" accept="image/*" multiple hidden></label></div></div>
       <div class="drop" id="drop"><span>Paste a chart image (<kbd>Ctrl</kbd>+<kbd>V</kbd>), paste a TradingView snapshot link, or drop files here.</span>
         <form id="tvform" class="tv-inline"><input name="link" placeholder="https://www.tradingview.com/x/…"><button class="btn">Add snapshot</button></form></div>
       <div class="gallery" id="gallery"></div>
     </section>
 
     <section class="card">
-      <div class="card-head"><h2>TradingView</h2><a class="btn" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym)}">Open ${esc(tvSym)} in TradingView ↗</a></div>
+      <div class="card-head"><h2>TradingView</h2><div><button class="btn" id="livechart">Show live ${esc(tvSym)} chart</button>
+        <button class="btn" id="mytv">Open my TradingView ↗</button></div></div>
+      <div id="tvlive" class="tv-trade" hidden></div>
       ${t.alerts.length ? `<table class="tbl"><thead><tr><th>Alert time (UTC)</th><th>Symbol</th><th>Side</th><th>Price</th><th>Message</th></tr></thead><tbody>
         ${t.alerts.map(a => `<tr><td>${fmtTime(a.receivedAt)}</td><td>${esc(a.symbol)}</td><td>${esc(a.side)}</td><td>${a.price ?? ''}</td><td>${esc(a.message)}</td></tr>`).join('')}</tbody></table>`
       : '<p class="muted">No TradingView alerts around this trade. Alerts sent to the Goldbook webhook show up here automatically.</p>'}
@@ -456,6 +532,17 @@ async function tradeDetail(id) {
   });
   renderGallery();
   $('#up').onchange = e => uploadFiles(e.target.files);
+  if ($('#snap')) $('#snap').onclick = async () => {
+    try { await addImage({ dataUrl: await tradePicture(t), caption: 'Chart picture' }); } catch (e) { toast(e.message, true); }
+  };
+  $('#mytv').onclick = () => openMyTradingView(tvSym);
+  $('#livechart').onclick = e => {
+    const box = $('#tvlive');
+    if (!box.hidden) { box.hidden = true; box.innerHTML = ''; e.target.textContent = `Show live ${tvSym} chart`; return; }
+    box.hidden = false; e.target.textContent = 'Hide live chart';
+    const tf = t.bars?.tf || 15;
+    tvWidget(box, tvSym, tf >= 43200 ? 'M' : tf >= 10080 ? 'W' : tf >= 1440 ? 'D' : String(tf));
+  };
   $('#tvform').onsubmit = e => { e.preventDefault(); const link = e.target.link.value.trim(); if (link) { addImage({ tvLink: link }); e.target.reset(); } };
   const drop = $('#drop');
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
@@ -476,6 +563,25 @@ async function tradeDetail(id) {
     await api('/trades/' + id, { method: 'DELETE' });
     location.hash = '#/trades';
   };
+}
+
+// ---------- live TradingView chart ----------
+async function chartView() {
+  const [st, trades] = await Promise.all([getSettings(), api('/trades')]);
+  const sym = tvSymbol(trades[0]?.symbol || 'XAUUSD', st);
+  view.innerHTML = `
+    <div class="page-head"><h1>Chart</h1><button class="btn primary" id="mytv">Open my TradingView ↗</button></div>
+    <p class="muted tv-note">Live TradingView chart — change the symbol in its top-left corner. This embedded chart can't sign in to your TradingView account (TradingView doesn't allow it), so your own layouts, indicators and drawings aren't here. <b>Open my TradingView</b> opens your signed-in TradingView in its own window; sign in there once and it stays signed in.</p>
+    <div class="card tv-full" id="tv"></div>`;
+  tvWidget($('#tv'), sym);
+  $('#mytv').onclick = () => openMyTradingView(sym);
+}
+
+// Your real TradingView (signed in, with your layouts) in one reusable window beside Goldbook.
+function openMyTradingView(sym) {
+  const w = Math.min(1500, screen.availWidth), h = Math.min(950, screen.availHeight);
+  const win = window.open(`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}`, 'goldbook-tradingview', `width=${w},height=${h}`);
+  if (win) { win.opener = null; win.focus(); }
 }
 
 // ---------- new trade ----------
@@ -529,6 +635,14 @@ async function settingsView() {
       <h2>TradingView</h2>
       <h3>Chart pictures</h3>
       <p>On TradingView press <kbd>Alt</kbd>+<kbd>S</kbd> (or the camera icon → <b>Copy link</b>) and paste the link on a trade page — Goldbook downloads and keeps the picture. Or use <b>Copy image</b> and press <kbd>Ctrl</kbd>+<kbd>V</kbd> on the trade page.</p>
+      <h3>Automatic chart picture</h3>
+      <p class="muted">When a trade closes, Goldbook draws its chart (entry, exit, SL, TP and the result) from the MT4 candles and saves it to the trade's pictures. It works while Goldbook is open in a browser tab; trades that close while it's closed get their picture the next time you open it.</p>
+      <div class="row2"><label>Save a picture for
+        <select id="autochart">
+          <option value="wins"${(st.autoChart?.mode || 'wins') === 'wins' ? ' selected' : ''}>Winning trades</option>
+          <option value="all"${st.autoChart?.mode === 'all' ? ' selected' : ''}>Every closed trade</option>
+          <option value="off"${st.autoChart?.mode === 'off' ? ' selected' : ''}>Off</option>
+        </select></label><span></span></div>
       <h3>Symbol names</h3>
       <form id="tvset">
         <div class="row2"><label>Default exchange prefix<input name="tvPrefix" value="${esc(st.tvPrefix)}" placeholder="OANDA"></label><span></span></div>
@@ -562,6 +676,12 @@ async function settingsView() {
   $('#stmt').onchange = e => importStatement(e.target.files[0]);
   $('#tvset').onsubmit = async e => { e.preventDefault(); await api('/settings', { method: 'PUT', body: readForm(e.target) }); await getSettings(true); toast('Saved'); };
   $$('[data-delalert]').forEach(b => b.onclick = async () => { await api('/alerts/' + b.dataset.delalert, { method: 'DELETE' }); route(); });
+  $('#autochart').onchange = async e => {
+    await api('/settings', { method: 'PUT', body: { autoChartMode: e.target.value } });
+    toast('Saved'); autoChartPictures();
+  };
 }
 
 route();
+autoChartPictures();
+setInterval(autoChartPictures, 20000);

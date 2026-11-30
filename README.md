@@ -10,6 +10,8 @@ Everything runs on your own computer. Your trades and pictures never leave it.
 - **Screenshots** — the EA snaps your MT4 chart at entry and at exit.
 - **Replay** — play the trade candle by candle (1×–25×), with entry, exit, SL and TP drawn on the chart and a live P/L, R-multiple, MFE and MAE readout. Keys: <kbd>Space</kbd> play/pause, <kbd>→</kbd>/<kbd>←</kbd> step.
 - **TradingView pictures** — press <kbd>Alt</kbd>+<kbd>S</kbd> on TradingView to copy a snapshot link and paste it on a trade (Goldbook keeps a copy of the image), or copy the chart image and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+- **Live TradingView chart** — the **Chart** page (and each trade page) shows a live TradingView chart. It can't sign in to your TradingView account; **Open my TradingView** opens your signed-in TradingView in its own window. This page loads TradingView's chart in your browser.
+- **Automatic chart picture** — when a trade closes, Goldbook draws its chart (entry, exit, SL, TP, result) and saves it to the trade. Winning trades by default; change it under **Connect → TradingView**. Works while Goldbook is open in a browser tab.
 - **TradingView alerts (optional)** — alerts sent to the Goldbook webhook appear on the trades they belong to.
 - **Journal** — setup, tags, emotion, rating, mistakes and free notes on every trade.
 - **Win / loss stats** — net P/L, win rate, profit factor, average win/loss, expectancy, average R, equity curve, a monthly P/L calendar, and results by symbol and by setup.
@@ -37,6 +39,7 @@ The **Connect** page in the app walks you through this, and its download button 
 Tips:
 - Keep a chart of each symbol you trade open in MT4; that is what gets screenshotted.
 - Replay candles come from MT4's own history (M5 by default; the EA picks a bigger timeframe automatically for long trades).
+- Trades whose candles are missing or out of date can be fixed by setting the EA input **Re-send trades closed in the last N days**.
 - Goldbook must be running while you trade. If it isn't, the EA retries and catches up later — but screenshots are only taken for trades that just opened/closed.
 
 ## Connect TradingView
