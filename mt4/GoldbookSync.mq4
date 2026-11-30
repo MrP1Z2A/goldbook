@@ -8,7 +8,7 @@
 #property description "Syncs trades, screenshots and replay candles to Goldbook."
 #property strict
 
-input string          InpServerUrl   = "http://127.0.0.1:4848"; // Goldbook address (also add it to Tools > Options > Expert Advisors > WebRequest)
+input string          InpServerUrl   = "http://127.0.0.1";      // Goldbook address (also add it to Tools > Options > Expert Advisors > WebRequest)
 input string          InpApiKey      = "";                      // API key from Goldbook > Connect
 input int             InpHistoryDays = 30;                      // First run: also send trades closed in the last N days
 input ENUM_TIMEFRAMES InpReplayTF    = PERIOD_M5;               // Candle timeframe for replay (goes higher for long trades)

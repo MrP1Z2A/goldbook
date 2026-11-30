@@ -29,7 +29,7 @@ The **Connect** page in the app walks you through this, and its download button 
 
 1. **Download GoldbookSync.mq4** from the Connect page.
 2. In MT4: **File → Open Data Folder**, copy the file into `MQL4\Experts`, then in the Navigator right-click **Expert Advisors → Refresh**.
-3. **Tools → Options → Expert Advisors** → tick **Allow WebRequest for listed URL** and add `http://127.0.0.1:4848`.
+3. **Tools → Options → Expert Advisors** → tick **Allow WebRequest for listed URL** and add `http://127.0.0.1` (no port — MT4 rejects custom ports with error 5200, so Goldbook also answers on port 80 for the EA).
 4. Drag **GoldbookSync** onto one chart, tick **Allow live trading**, OK, and switch **AutoTrading** on.
    The EA only *reads* your trades. It never opens, modifies or closes anything — MT4 simply won't run any EA without that switch.
 5. In the **Account History** tab right-click → **All History**, so older trades can sync too (the first run sends the last 30 days).

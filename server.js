@@ -10,6 +10,9 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4848;
 const HOST = process.env.HOST || '127.0.0.1';
 const ALLOW_LAN = process.env.ALLOW_LAN === '1';
+const MT4_PORT = Number(process.env.MT4_PORT) || 80;
+let mt4PortOk = true;
+const mt4Url = () => (mt4PortOk && MT4_PORT === 80 ? 'http://127.0.0.1' : `http://127.0.0.1:${mt4PortOk ? MT4_PORT : PORT}`);
 
 db.load();
 const app = express();
@@ -71,7 +74,7 @@ app.post('/api/mt4/sync', requireKey, (req, res) => {
 // The EA file, pre-filled with this server's address and key.
 app.get('/api/mt4/ea', (req, res) => {
   const src = fs.readFileSync(path.join(ROOT, 'mt4', 'GoldbookSync.mq4'), 'utf8')
-    .replace(/(input string\s+InpServerUrl\s*=\s*)"[^"]*"/, `$1"http://127.0.0.1:${PORT}"`)
+    .replace(/(input string\s+InpServerUrl\s*=\s*)"[^"]*"/, `$1"${mt4Url()}"`)
     .replace(/(input string\s+InpApiKey\s*=\s*)"[^"]*"/, `$1"${db.settings().apiKey}"`);
   res.attachment('GoldbookSync.mq4').type('text/plain').send(src);
 });
@@ -149,11 +152,19 @@ app.delete('/api/trades/:id/images/:imageId', (req, res) => {
 app.get('/api/alerts', (req, res) => res.json(db.listAlerts().slice(0, 200)));
 app.delete('/api/alerts/:id', (req, res) => { db.deleteAlert(req.params.id); db.save(); res.json({ ok: true }); });
 
-app.get('/api/settings', (req, res) => res.json({ ...db.settings(), port: PORT }));
+app.get('/api/settings', (req, res) => res.json({ ...db.settings(), port: PORT, mt4Url: mt4Url() }));
 app.put('/api/settings', (req, res) => {
   const s = db.settings();
   if (typeof req.body.tvPrefix === 'string') s.tvPrefix = req.body.tvPrefix.trim().toUpperCase();
   if (typeof req.body.symbolMap === 'string') s.symbolMap = req.body.symbolMap.slice(0, 5000);
+  if (req.body.goals && typeof req.body.goals === 'object') {
+    // Profit targets and loss limits as positive amounts in account currency; blank turns one off.
+    s.goals = {};
+    for (const p of ['daily', 'weekly', 'monthly']) for (const k of ['Target', 'Limit']) {
+      const v = Math.abs(Number(req.body.goals[p + k]));
+      if (Number.isFinite(v) && v > 0) s.goals[p + k] = Math.round(v * 100) / 100;
+    }
+  }
   db.save();
   res.json({ ok: true });
 });
@@ -178,3 +189,13 @@ app.use((err, req, res, _next) => res.status(err.status || 400).json({ error: er
 app.listen(PORT, HOST, () => {
   console.log(`\n  Goldbook is running:  http://127.0.0.1:${PORT}\n  Data folder:          ${db.DATA_DIR}\n`);
 });
+
+// MT4's WebRequest rejects URLs with a custom port (error 5200), so also answer on the
+// standard web port for the EA. Only on this computer (127.0.0.1).
+if (MT4_PORT !== PORT) {
+  app.listen(MT4_PORT, '127.0.0.1', () => console.log(`  MT4 address:          ${mt4Url()}\n`))
+    .on('error', e => {
+      mt4PortOk = false;
+      console.log(`  Could not open port ${MT4_PORT} for MT4 (${e.code}). Set MT4_PORT to another free port.\n`);
+    });
+}

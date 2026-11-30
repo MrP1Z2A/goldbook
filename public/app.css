@@ -139,6 +139,27 @@ textarea { resize: vertical; }
 .keyrow label { flex: 1; margin: 0; }
 .keyrow input { font-family: ui-monospace, Consolas, monospace; }
 
+/* profit target & loss limit */
+.alert-stop { background: var(--neg-bg); border: 1px solid var(--neg); color: var(--text); border-radius: var(--radius); padding: 10px 16px; margin-bottom: 16px; }
+.alert-stop b { color: var(--neg); }
+.goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.goal { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.goal.done { border-color: var(--pos); } .goal.stop { border-color: var(--neg); }
+.goal-top { display: flex; justify-content: space-between; align-items: baseline; }
+.goal-top span { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-bar { position: relative; height: 8px; margin: 8px 0 4px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.goal-bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+.goal-bar i { position: absolute; top: 0; bottom: 0; }
+.goal-bar i.pos { background: var(--pos); } .goal-bar i.neg { background: var(--neg); }
+.goal-ends { display: flex; justify-content: space-between; font-size: 11px; font-variant-numeric: tabular-nums; }
+.goal-status { font-size: 12px; margin-top: 4px; min-height: 18px; }
+.goal.done .goal-status { color: var(--pos); font-weight: 600; } .goal.stop .goal-status { color: var(--neg); font-weight: 600; }
+#goalform { margin-top: 14px; }
+.goal-grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px 12px; align-items: center; max-width: 460px; margin-bottom: 12px; }
+.goal-grid > b { font-size: 12px; color: var(--muted); font-weight: 600; }
+.goal-grid label { margin: 0; }
+.day.done { box-shadow: inset 0 0 0 2px var(--pos); } .day.stop { box-shadow: inset 0 0 0 2px var(--neg); }
+
 @media (max-width: 900px) {
   .grid2 { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: repeat(2, 1fr); }

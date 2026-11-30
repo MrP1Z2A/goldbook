@@ -147,8 +147,14 @@ async function dashboard() {
   const closed = trades.filter(t => t.status === 'closed' && t.netProfit != null).sort((a, b) => a.closeTime - b.closeTime);
   const open = trades.filter(t => t.status === 'open');
   const s = computeStats(closed);
+  const st = await getSettings(true);
+  goals = st.goals || {};
+  const periods = goalPeriods(closed, st);
+  const hit = periods.filter(p => p.limit && p.net <= -p.limit);
   view.innerHTML = `
     <div class="page-head"><h1>Dashboard</h1><a class="btn" href="#/trades">All trades →</a></div>
+    ${hit.length ? `<div class="alert-stop"><b>Loss limit reached</b> — ${hit.map(p => `${p.name.toLowerCase()} ${fmtMoney(p.net)} (limit −${p.limit})`).join(', ')}. Stop trading for the ${hit[0].unit}.</div>` : ''}
+    <section class="card" id="goals">${goalsCard(periods)}</section>
     <section class="kpis">
       ${kpi('Net P/L', fmtMoney(s.net), cls(s.net))}${kpi('Closed trades', `${s.count} <small>${s.wins}W / ${s.losses}L</small>`)}
       ${kpi('Win rate', pct(s.winRate))}${kpi('Profit factor', s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2))}
@@ -167,6 +173,66 @@ async function dashboard() {
     <section class="card"><h2>Recent trades</h2>${tradeTable(trades.slice(0, 8))}</section>`;
   if (!calMonth) { const last = closed.at(-1); const d = new Date((last ? last.closeTime : Date.now() / 1000) * 1000); calMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
   renderCalendar(closed);
+  bindGoals();
+}
+
+// ---------- profit targets & loss limits ----------
+let goals = {};
+const PERIODS = [['daily', 'Today', 'day'], ['weekly', 'This week', 'week'], ['monthly', 'This month', 'month']];
+
+// "Now" on the broker's clock, so periods line up with MT4 trade times.
+function goalPeriods(closed, st) {
+  const now = new Date((Date.now() / 1000 + (st.brokerGmtOffset ?? 0)) * 1000);
+  const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000;
+  const starts = { daily: day, weekly: day - ((now.getUTCDay() + 6) % 7) * 86400, monthly: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000 };
+  return PERIODS.map(([key, name, unit]) => {
+    const ts = closed.filter(t => t.closeTime >= starts[key]);
+    return { key, name, unit, net: ts.reduce((a, t) => a + t.netProfit, 0), n: ts.length, target: goals[key + 'Target'], limit: goals[key + 'Limit'] };
+  });
+}
+
+function goalBar(p) {
+  const money = v => Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let status, state = '';
+  if (p.limit && p.net <= -p.limit) { status = 'Loss limit hit — stop trading'; state = 'stop'; }
+  else if (p.target && p.net >= p.target) { status = 'Target reached'; state = 'done'; }
+  else status = [p.target && `${money(p.target - p.net)} to target`, p.limit && `${money(p.limit + p.net)} before limit`].filter(Boolean).join(' · ') || '';
+  // Left half runs 0 → −limit, right half 0 → +target.
+  const side = p.net >= 0 ? p.target : p.limit;
+  const w = side ? Math.min(1, Math.abs(p.net) / side) * 50 : p.net ? 50 : 0;
+  const fill = p.net >= 0 ? `left:50%;width:${w}%` : `right:50%;width:${w}%`;
+  return `<div class="goal ${state}">
+    <div class="goal-top"><b>${p.name}</b><span class="${cls(p.net)}">${fmtMoney(p.net)}</span></div>
+    <div class="goal-bar"><i class="${p.net >= 0 ? 'pos' : 'neg'}" style="${fill}"></i></div>
+    <div class="goal-ends muted"><span>${p.limit ? '−' + money(p.limit) : 'no limit'}</span><span>${p.n} trade${p.n === 1 ? '' : 's'}</span><span>${p.target ? '+' + money(p.target) : 'no target'}</span></div>
+    <div class="goal-status">${status}</div></div>`;
+}
+
+function goalsCard(periods) {
+  const any = periods.some(p => p.target || p.limit);
+  const n = (name, label) => `<label><input name="${name}" aria-label="${label}" type="number" min="0" step="any" value="${goals[name] ?? ''}" placeholder="off"></label>`;
+  return `<div class="card-head"><h2>Profit target & loss limit</h2><button class="btn sm" id="editgoals">${any ? 'Edit' : 'Set them'}</button></div>
+    ${any ? `<div class="goals">${periods.filter(p => p.target || p.limit).map(goalBar).join('')}</div>`
+      : '<p class="muted">Set how much you want to make and the most you\'re willing to lose per day, week or month. Goldbook tracks your closed trades against them and warns you when you hit the loss limit.</p>'}
+    <form id="goalform" hidden>
+      <p class="muted">Amounts in your account currency. Leave a box empty to turn it off.</p>
+      <div class="goal-grid">
+        <span></span><b>Profit target</b><b>Loss limit</b>
+        ${PERIODS.map(([k, name]) => `<b>${name.replace('This ', '').replace('Today', 'Day').replace(/^./, c => c.toUpperCase())}</b>${n(k + 'Target', `${k} profit target`)}${n(k + 'Limit', `${k} loss limit`)}`).join('')}
+      </div>
+      <button class="btn primary">Save</button> <button type="button" class="btn" id="cancelgoals">Cancel</button>
+    </form>`;
+}
+
+function bindGoals() {
+  const form = $('#goalform');
+  $('#editgoals').onclick = () => { form.hidden = !form.hidden; };
+  $('#cancelgoals').onclick = () => { form.hidden = true; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(form));
+    try { await api('/settings', { method: 'PUT', body: { goals: body } }); toast('Saved'); route(); } catch (err) { toast(err.message, true); }
+  };
 }
 
 function renderCalendar(closed) {
@@ -182,7 +248,7 @@ function renderCalendar(closed) {
     const key = new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10), v = daily.get(key);
     if (v) monthNet += v.net;
     cells += v
-      ? `<div class="day has ${cls(v.net)}" data-href="#/trades?day=${key}" title="${v.n} trade(s)"><span>${d}</span><b>${fmtMoney(v.net)}</b><small>${v.n} tr</small></div>`
+      ? `<div class="day has ${cls(v.net)}${goals.dailyLimit && v.net <= -goals.dailyLimit ? ' stop' : goals.dailyTarget && v.net >= goals.dailyTarget ? ' done' : ''}" data-href="#/trades?day=${key}" title="${v.n} trade(s)${goals.dailyLimit && v.net <= -goals.dailyLimit ? ' · loss limit hit' : goals.dailyTarget && v.net >= goals.dailyTarget ? ' · target reached' : ''}"><span>${d}</span><b>${fmtMoney(v.net)}</b><small>${v.n} tr</small></div>`
       : `<div class="day"><span>${d}</span></div>`;
   }
   el.innerHTML = `<div class="card-head"><h2>${first.toLocaleString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })} <span class="${cls(monthNet)}">${fmtMoney(monthNet)}</span></h2>
@@ -446,7 +512,7 @@ async function settingsView() {
       <ol class="steps">
         <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(already contains your key)</small></li>
         <li>In MT4: <b>File → Open Data Folder</b>, put the file in <code>MQL4\\Experts</code>, then right-click <b>Expert Advisors → Refresh</b> in the Navigator.</li>
-        <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and add <code>${server}</code>.</li>
+        <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and add <code>${esc(st.mt4Url)}</code> (exactly this, with no port — MT4 rejects other ports with error 5200).</li>
         <li>Drag <b>GoldbookSync</b> onto any one chart, tick <b>Allow live trading</b>, press OK, and make sure the <b>AutoTrading</b> button is on. (It never places trades — MT4 just requires the switch for EAs to run.)</li>
         <li>In the Account History tab right-click → <b>All History</b> so older trades can sync too.</li>
       </ol>
