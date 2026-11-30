@@ -10,7 +10,7 @@ Everything runs on your own computer. Your trades and pictures never leave it.
 - **Screenshots** — the EA snaps your MT4 chart at entry and at exit.
 - **Replay** — play the trade candle by candle (1×–25×), with entry, exit, SL and TP drawn on the chart and a live P/L, R-multiple, MFE and MAE readout. Keys: <kbd>Space</kbd> play/pause, <kbd>→</kbd>/<kbd>←</kbd> step.
 - **TradingView pictures** — press <kbd>Alt</kbd>+<kbd>S</kbd> on TradingView to copy a snapshot link and paste it on a trade (Goldbook keeps a copy of the image), or copy the chart image and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.
-- **Your TradingView inside Goldbook** — the desktop app docks your real, signed-in TradingView (your layouts, indicators and drawings) beside Goldbook. The **TradingView** button (top right) shows or hides it; drag the divider to resize; the **Chart** page gives it the whole window. In a web browser this isn't possible (TradingView forbids it), so there you get TradingView's anonymous live chart instead.
+- **Your TradingView inside Goldbook** — the desktop app docks your real, signed-in TradingView (your layouts, indicators and drawings) beside Goldbook. The **TradingView** button (top right) shows or hides it; drag the divider to resize; the bar on top of the panel has **Full screen** / **Split screen** and **✕ Close**; the **Chart** page gives it the whole window. In a web browser this isn't possible (TradingView forbids it), so there you get TradingView's anonymous live chart instead.
 - **Automatic chart picture** — when a trade closes, Goldbook saves a picture of it: in the desktop app a photo of your TradingView panel if it's showing that symbol, otherwise a chart Goldbook draws from the MT4 candles (entry, exit, SL, TP, result). Winning trades by default; change it under **Connect → TradingView**.
 - **TradingView alerts (optional)** — alerts sent to the Goldbook webhook appear on the trades they belong to.
 - **Journal** — setup, tags, emotion, rating, mistakes and free notes on every trade.
@@ -35,7 +35,7 @@ The **Connect** page in the app walks you through this, and its download button 
 2. In MT4: **File → Open Data Folder**, copy the file into `MQL4\Experts`, then in the Navigator right-click **Expert Advisors → Refresh**.
 3. **Tools → Options → Expert Advisors** → tick **Allow WebRequest for listed URL** and add `http://127.0.0.1` (no port — MT4 rejects custom ports with error 5200, so Goldbook also answers on port 80 for the EA).
 4. Drag **GoldbookSync** onto one chart, tick **Allow live trading**, OK, and switch **AutoTrading** on.
-   The EA only *reads* your trades. It never opens, modifies or closes anything — MT4 simply won't run any EA without that switch.
+   By default the EA only *reads* your trades. It opens, changes or closes orders only if you set its input **InpAllowTrading** to `true` and then do it from Goldbook's **Trade** page.
 5. In the **Account History** tab right-click → **All History**, so older trades can sync too (the first run sends the last 30 days).
 
 Tips:
@@ -43,6 +43,20 @@ Tips:
 - Replay candles come from MT4's own history (M5 by default; the EA picks a bigger timeframe automatically for long trades).
 - Trades whose candles are missing or out of date can be fixed by setting the EA input **Re-send trades closed in the last N days**.
 - Goldbook must be running while you trade. If it isn't, the EA retries and catches up later — but screenshots are only taken for trades that just opened/closed.
+
+## Reports by Claude
+
+The **Report** page writes a **daily, weekly or monthly** review of your trading with Claude (Claude Opus 5.5): summary, key numbers, what went well and wrong, patterns (time of day, symbol, setup, emotions, notes), whether you kept your profit target and loss limit, and three things to focus on next. Reports are saved, so you can reopen past ones.
+
+It needs an Anthropic API key: create one at console.anthropic.com and paste it under **Connect → Claude**. The key stays in the `data` folder on this computer (never shown again, not in backups). Writing a report sends that period's trades and notes to Anthropic and is billed to your key, usually a few cents.
+
+## Trade from Goldbook
+
+The **Trade** page has a position size calculator and an order ticket, so MT4 can stay minimised.
+
+- **Position size** — pick the symbol (gold or any currency pair in MT4's Market Watch), Buy or Sell, market/limit/stop, then enter the entry, stop loss, optional take profit and your risk as **%** or as an **amount**. Goldbook uses your broker's real contract size and tick value from MT4, rounds the lots *down* to the broker's lot step, and shows the money at risk, the reward and R:R at the take profit, and the margin needed. Without MT4 connected it uses standard sizes (USD account) for gold and USD pairs.
+- **Placing orders** — in MT4 open the GoldbookSync settings → **Inputs** → set **InpAllowTrading** to `true` (AutoTrading on, *Allow live trading* ticked). The order button then sends the order to MT4 after you confirm it, and shows MT4's answer. Open positions and pending orders are listed with **Save SL/TP**, **Close** and **Cancel**.
+- **Safety** — orders are only accepted from the Goldbook page on this computer, only while MT4 is connected, and expire after 15 seconds if MT4 doesn't pick them up, so nothing fires later by surprise. Try it on a demo account first.
 
 ## Connect TradingView
 

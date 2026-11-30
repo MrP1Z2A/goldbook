@@ -1,0 +1,31 @@
+/* Trade page: position size calculator, order ticket, open positions */
+.trade-grid { align-items: start; }
+.trade-grid .row2, .trade-grid .row3 { align-items: end; } /* boxes line up even when a label wraps */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+.seg button { font: inherit; font-weight: 600; padding: 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); cursor: pointer; }
+.seg button.buy.on { background: var(--pos); border-color: var(--pos); color: #fff; }
+.seg button.sell.on { background: var(--neg); border-color: var(--neg); color: #fff; }
+input[readonly] { color: var(--muted); }
+.calc { border-top: 1px solid var(--border); padding-top: 12px; }
+.calc-main { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.calc-main b { font-size: 30px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.calc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.calc-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
+.calc-grid span, .calc-main span { color: var(--muted); font-size: 12px; }
+.calc-grid b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.calc-grid small { color: var(--muted); font-size: 11px; }
+.small { font-size: 12px; }
+.warn { color: var(--neg); font-size: 13px; }
+.ticket { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0 0 14px; font-variant-numeric: tabular-nums; }
+.ticket dt { color: var(--muted); }
+.ticket dd { margin: 0; }
+.big-btn { width: 100%; justify-content: center; padding: 12px; font-size: 16px; font-weight: 700; color: #fff; }
+.big-btn.buy { background: var(--pos); border-color: var(--pos); }
+.big-btn.sell { background: var(--neg); border-color: var(--neg); }
+.big-btn:disabled { opacity: .4; cursor: not-allowed; }
+.order-status { margin-top: 10px; font-size: 13px; min-height: 20px; }
+.order-status.ok { color: var(--pos); }
+.order-status.bad { color: var(--neg); }
+input.mini { width: 110px; padding: 4px 6px; font-size: 13px; }
+.row-actions { white-space: nowrap; }
+@media (max-width: 560px) { .calc-grid { grid-template-columns: 1fr; } }

@@ -1,0 +1,16 @@
+/* Report page */
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.report-grid { align-items: start; }
+.seg3 { grid-template-columns: repeat(3, 1fr); }
+.seg button.on { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+.report-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+.report-list li a { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 7px; color: var(--text); text-decoration: none; }
+.report-list li a:hover, .report-list li.on a { background: var(--panel2); }
+.report-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+.report-text { max-width: 780px; line-height: 1.65; }
+.report-text h2, .report-text h3 { font-size: 16px; margin: 20px 0 6px; color: var(--gold); text-transform: none; letter-spacing: 0; }
+.report-text h4 { font-size: 14px; margin: 14px 0 4px; }
+.report-text p { margin: 6px 0; }
+.report-text ul, .report-text ol { margin: 6px 0; padding-left: 22px; }
+.report-text li { margin: 3px 0; }
+@media (max-width: 900px) { .report-kpis { grid-template-columns: repeat(2, 1fr); } }

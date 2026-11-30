@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as db from './lib/db.js';
 import { parseMt4Statement } from './lib/mt4-statement.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { writeReport } from './lib/report.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4848;
@@ -27,6 +29,14 @@ const isLocal = req => !PROXY_HEADERS.some(h => req.headers[h]) && LOOPBACK.has(
 app.use((req, res, next) => {
   if (req.path === '/api/tradingview/webhook' || ALLOW_LAN || isLocal(req)) return next();
   res.status(403).json({ error: 'Goldbook only answers on this computer.' });
+});
+
+// Goldbook can place trades, so a web page you visit must not be able to reach it by pointing a
+// domain name at 127.0.0.1 (DNS rebinding): only accept requests addressed to this computer by name.
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+app.use((req, res, next) => {
+  if (req.path === '/api/tradingview/webhook' || ALLOW_LAN || LOCAL_HOST.test(req.headers.host || '')) return next();
+  res.status(403).json({ error: 'Open Goldbook at http://127.0.0.1:' + PORT });
 });
 
 function keyOk(k) {
@@ -69,6 +79,91 @@ app.post('/api/mt4/sync', requireKey, (req, res) => {
   s.lastMt4Sync = { at: Math.floor(Date.now() / 1000), account: account ?? null, broker: broker ?? '' };
   db.save();
   res.json({ ok: true, ids });
+});
+
+// ---------- Trading through MT4 (Trade page) ----------
+// The EA posts account, prices, symbol specs and open orders every second and picks up queued
+// orders in the reply. Orders live only in memory and expire quickly, so an order clicked while
+// MT4 is off can never fire later by surprise.
+let live = null;                 // last report from the EA
+const commands = new Map();      // id -> { id, action, ..., status: queued|sent|done|failed|expired }
+const ORDER_TTL = 15;            // seconds an order waits for MT4 before it expires
+const nowS = () => Math.floor(Date.now() / 1000);
+
+app.post('/api/mt4/live', requireKey, (req, res) => {
+  const b = req.body || {};
+  live = {
+    at: nowS(),
+    account: b.account || {},
+    symbols: Array.isArray(b.symbols) ? b.symbols.slice(0, 200) : [],
+    orders: Array.isArray(b.orders) ? b.orders.slice(0, 500) : [],
+  };
+  const lines = [];
+  for (const c of commands.values()) {
+    if (c.status !== 'queued') continue;
+    if (nowS() - c.createdAt > ORDER_TTL) { c.status = 'expired'; c.message = 'MT4 did not pick the order up in time, so it was cancelled.'; continue; }
+    c.status = 'sent'; c.sentAt = nowS();
+    lines.push([c.id, c.action, c.symbol, c.type, c.lots, c.price, c.sl, c.tp, c.ticket].join('|'));
+  }
+  res.type('text/plain').send(lines.join('\n'));
+});
+
+app.post('/api/mt4/result', requireKey, (req, res) => {
+  const c = commands.get(String(req.body?.id || ''));
+  if (c && c.status === 'sent') {
+    c.status = req.body.ok ? 'done' : 'failed';
+    c.resultTicket = Number(req.body.ticket) || null;
+    c.message = String(req.body.message || '').slice(0, 500);
+    c.doneAt = nowS();
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/mt4/live', (req, res) => {
+  const connected = !!live && nowS() - live.at <= 5;
+  res.json({ connected, ...(live || { account: null, symbols: [], orders: [] }), age: live ? nowS() - live.at : null });
+});
+
+const num = v => (v === '' || v == null ? 0 : Number(v));
+app.post('/api/mt4/order', (req, res) => {
+  // Only the Goldbook page itself may place orders (blocks other sites posting here).
+  const origin = req.headers.origin;
+  if (origin && !LOCAL_HOST.test(origin.replace(/^https?:\/\//, ''))) return res.status(403).json({ error: 'Not allowed' });
+  if (!live || nowS() - live.at > 5) return res.status(409).json({ error: 'MT4 is not connected. Open MT4 with the GoldbookSync EA running.' });
+  if (!live.account.allowTrading) return res.status(409).json({ error: 'Trading from Goldbook is off in MT4. Open the GoldbookSync EA settings (Inputs) and set InpAllowTrading to true.' });
+
+  const b = req.body || {};
+  const action = String(b.action || '');
+  const c = { id: crypto.randomBytes(8).toString('hex'), action, symbol: '', type: 0, lots: 0, price: 0, sl: 0, tp: 0, ticket: 0 };
+  const bad = msg => res.status(400).json({ error: msg });
+  const [sl, tp, price, lots] = [num(b.sl), num(b.tp), num(b.price), num(b.lots)];
+  if (![sl, tp, price, lots].every(v => Number.isFinite(v) && v >= 0)) return bad('Prices and lots must be positive numbers');
+
+  if (action === 'open') {
+    const sym = live.symbols.find(s => s.name === b.symbol);
+    if (!sym) return bad('That symbol is not in MT4\'s Market Watch');
+    const type = Number(b.type);
+    if (![0, 1, 2, 3, 4, 5].includes(type)) return bad('Unknown order type');
+    if (!(lots >= sym.minLot && lots <= sym.maxLot)) return bad(`Lot size must be between ${sym.minLot} and ${sym.maxLot}`);
+    if (type >= 2 && !price) return bad('A pending order needs a price');
+    Object.assign(c, { symbol: sym.name, type, lots, price, sl, tp });
+  } else if (action === 'close' || action === 'modify') {
+    const o = live.orders.find(o => o.ticket === Number(b.ticket));
+    if (!o) return bad('That order is not open in MT4');
+    Object.assign(c, { symbol: o.symbol, type: o.type, ticket: o.ticket, lots: action === 'close' ? lots : 0, sl, tp });
+  } else return bad('Unknown action');
+
+  Object.assign(c, { status: 'queued', createdAt: nowS() });
+  commands.set(c.id, c);
+  for (const [id, old] of commands) if (nowS() - old.createdAt > 3600) commands.delete(id); // keep the map small
+  res.json({ id: c.id });
+});
+
+app.get('/api/mt4/order/:id', (req, res) => {
+  const c = commands.get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Unknown order' });
+  if (c.status === 'queued' && nowS() - c.createdAt > ORDER_TTL) { c.status = 'expired'; c.message = 'MT4 did not pick the order up in time, so it was cancelled.'; }
+  res.json(c);
 });
 
 // The EA file, pre-filled with this server's address and key.
@@ -158,7 +253,12 @@ app.delete('/api/trades/:id/images/:imageId', (req, res) => {
 app.get('/api/alerts', (req, res) => res.json(db.listAlerts().slice(0, 200)));
 app.delete('/api/alerts/:id', (req, res) => { db.deleteAlert(req.params.id); db.save(); res.json({ ok: true }); });
 
-app.get('/api/settings', (req, res) => res.json({ ...db.settings(), port: PORT, mt4Url: mt4Url() }));
+// The Anthropic API key is never sent back to the page or into backups, only whether one is set.
+const publicSettings = () => {
+  const { anthropicKey, ...rest } = db.settings();
+  return { ...rest, anthropicKeySet: !!anthropicKey || !!process.env.ANTHROPIC_API_KEY };
+};
+app.get('/api/settings', (req, res) => res.json({ ...publicSettings(), port: PORT, mt4Url: mt4Url() }));
 app.put('/api/settings', (req, res) => {
   const s = db.settings();
   if (typeof req.body.tvPrefix === 'string') s.tvPrefix = req.body.tvPrefix.trim().toUpperCase();
@@ -174,6 +274,11 @@ app.put('/api/settings', (req, res) => {
   if (['wins', 'all', 'off'].includes(req.body.autoChartMode)) {
     s.autoChart = { ...s.autoChart, mode: req.body.autoChartMode };
   }
+  if (typeof req.body.anthropicKey === 'string') {
+    const k = req.body.anthropicKey.trim();
+    if (k && !/^sk-ant-[\w-]{20,}$/.test(k)) return res.status(400).json({ error: 'That does not look like an Anthropic API key (it starts with sk-ant-).' });
+    s.anthropicKey = k || undefined;
+  }
   db.save();
   res.json({ ok: true });
 });
@@ -184,7 +289,46 @@ app.post('/api/settings/regenerate-key', (req, res) => {
 });
 
 app.get('/api/export', (req, res) => {
-  res.attachment(`goldbook-backup-${new Date().toISOString().slice(0, 10)}.json`).json(db.dump());
+  const { anthropicKey, ...settings } = db.dump().settings;
+  res.attachment(`goldbook-backup-${new Date().toISOString().slice(0, 10)}.json`).json({ ...db.dump(), settings });
+});
+
+// ---------- reports written by Claude ----------
+app.get('/api/reports', (req, res) =>
+  res.json(db.listReports().map(({ text, ...r }) => r)));
+app.get('/api/reports/:id', (req, res) => {
+  const r = db.getReport(req.params.id);
+  r ? res.json(r) : res.status(404).json({ error: 'Report not found' });
+});
+app.delete('/api/reports/:id', (req, res) => {
+  if (!db.deleteReport(req.params.id)) return res.status(404).json({ error: 'Report not found' });
+  db.save();
+  res.json({ ok: true });
+});
+let reportBusy = false;
+app.post('/api/reports', async (req, res) => {
+  if (reportBusy) return res.status(429).json({ error: 'A report is already being written. Wait for it to finish.' });
+  reportBusy = true;
+  try {
+    const period = ['day', 'week', 'month'].includes(req.body.period) ? req.body.period : 'day';
+    const out = await writeReport({ period, date: req.body.date, trades: db.dump().trades, settings: db.settings() });
+    if (out.empty) return res.status(400).json({ error: `No closed trades in ${out.range.label}.` });
+    const rep = db.addReport({
+      period: out.range.period, label: out.range.label, start: out.range.start, end: out.range.end,
+      stats: out.stats, text: out.text, model: out.model, usage: out.usage, truncated: out.truncated,
+    });
+    db.save();
+    res.json(rep);
+  } catch (e) {
+    let msg = e.message || 'Could not write the report';
+    if (e instanceof Anthropic.AuthenticationError) msg = 'Anthropic rejected the API key. Check it under Connect → Claude.';
+    else if (e instanceof Anthropic.PermissionDeniedError) msg = 'This Anthropic API key is not allowed to use Claude Opus 5.5.';
+    else if (e instanceof Anthropic.RateLimitError) msg = 'Anthropic says too many requests right now. Try again in a minute.';
+    else if (e instanceof Anthropic.APIConnectionError) msg = 'Could not reach Anthropic. Check your internet connection.';
+    else if (e instanceof Anthropic.APIError) msg = `Anthropic error ${e.status ?? ''}: ${e.message}`;
+    else if (/authentication|api key|apiKey/i.test(msg)) msg = 'Add your Anthropic API key under Connect → Claude first.';
+    res.status(502).json({ error: msg });
+  } finally { reportBusy = false; }
 });
 
 // ---------- static ----------

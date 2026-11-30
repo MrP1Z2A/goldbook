@@ -119,6 +119,16 @@ function setTvPanel(open) {
   }
 }
 
+function setTvWide(on) {
+  document.body.classList.toggle('tv-wide', on);
+  $('#tvwide').textContent = on ? 'Split screen' : 'Full screen';
+  if (!on && location.hash === '#/chart') location.hash = '#/'; // the Chart page is TradingView only
+}
+function closeTvPanel() {
+  setTvWide(false);
+  setTvPanel(false);
+}
+
 // Show a symbol in the panel (opens it if needed).
 function showInTradingView(sym) {
   if (!desktop) return openMyTradingView(sym);
@@ -143,7 +153,10 @@ function setupDesktop() {
   const w = Number(pref('gb-tv-width'));
   if (w > 300) document.body.style.setProperty('--tvw', w + 'px');
   $('#tvtoggle').hidden = false;
-  $('#tvtoggle').onclick = () => setTvPanel(!tvOpen());
+  $('#tvtoggle').onclick = () => { if (tvOpen()) closeTvPanel(); else setTvPanel(true); };
+  // Buttons on the panel itself: full screen <-> split screen, and close.
+  $('#tvwide').onclick = () => setTvWide(!document.body.classList.contains('tv-wide'));
+  $('#tvclose').onclick = closeTvPanel;
   setTvPanel(pref('gb-tv-open') !== '0');
   // Drag the divider to resize the panel.
   $('#tvsplit').onpointerdown = e => {
@@ -169,20 +182,22 @@ async function autoChartPictures() {
     const st = await getSettings(true), ac = st.autoChart || {};
     if (!ac.mode || ac.mode === 'off') return;
     const off = st.brokerGmtOffset ?? 0;
-    const due = (await api('/trades')).filter(t => t.status === 'closed' && t.hasBars && !t.autoChart && t.netProfit != null
+    const due = (await api('/trades')).filter(t => t.status === 'closed' && !t.autoChart && t.netProfit != null
       && !autoFailed.has(t.id) && (ac.mode === 'all' || t.netProfit > 0) && t.closeTime - off >= (ac.since || 0));
+    const nowBroker = Date.now() / 1000 + off;
     for (const s of due.slice(0, 5)) {
       try {
-        const t = await api('/trades/' + s.id);
-        // Desktop app: photograph your real TradingView if it shows this symbol and the trade just closed;
-        // otherwise Goldbook draws the chart itself.
-        const nowBroker = Date.now() / 1000 + off;
-        const photo = nowBroker - t.closeTime < 600 ? await tradingViewPhoto(tvSymbol(t.symbol, st)).catch(() => null) : null;
-        await api(`/trades/${t.id}/images`, { body: {
-          kind: 'auto-chart', dataUrl: photo || await tradePicture(t),
-          caption: photo ? 'TradingView at close (auto)' : 'Chart at close (auto)',
+        // Desktop app: photograph your real TradingView if it shows this symbol and the trade just closed.
+        // That needs no MT4 candles. Otherwise Goldbook draws the chart from the candles, if it has them.
+        const fresh = nowBroker - s.closeTime < 600;
+        const photo = fresh ? await tradingViewPhoto(tvSymbol(s.symbol, st)).catch(() => null) : null;
+        let dataUrl = photo;
+        if (!dataUrl && s.hasBars) dataUrl = await tradePicture(await api('/trades/' + s.id));
+        if (!dataUrl) { if (!fresh) autoFailed.add(s.id); continue; } // fresh: TradingView may still be loading — retry
+        await api(`/trades/${s.id}/images`, { body: {
+          kind: 'auto-chart', dataUrl, caption: photo ? 'TradingView at close (auto)' : 'Chart at close (auto)',
         } });
-        toast(`Saved a ${photo ? 'TradingView photo' : 'chart picture'} of ${t.symbol} ${fmtMoney(t.netProfit)}`);
+        toast(`Saved a ${photo ? 'TradingView photo' : 'chart picture'} of ${s.symbol} ${fmtMoney(s.netProfit)}`);
       } catch (e) { autoFailed.add(s.id); console.warn('Chart picture failed', s.id, e); }
     }
   } catch (e) { console.warn('Chart pictures', e); } finally { autoBusy = false; }
@@ -197,6 +212,8 @@ const routes = [
   [/^#\/trade\/(\w+)$/, tradeDetail, 'trades'],
   [/^#\/new$/, newTrade, 'new'],
   [/^#\/chart$/, chartView, 'chart'],
+  [/^#\/order$/, tradeView, 'order'],
+  [/^#\/report(?:\/(\w+))?$/, reportView, 'report'],
   [/^#\/settings$/, settingsView, 'settings'],
 ];
 async function route() {
@@ -650,8 +667,8 @@ async function chartView() {
   if (desktop) {
     // Desktop app: your own TradingView fills the window.
     setTvPanel(true);
-    document.body.classList.add('tv-wide');
-    onLeave(() => document.body.classList.remove('tv-wide'));
+    setTvWide(true);
+    onLeave(() => { document.body.classList.remove('tv-wide'); $('#tvwide').textContent = 'Full screen'; });
     view.innerHTML = '';
     return;
   }
@@ -705,7 +722,7 @@ async function settingsView() {
         <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(already contains your key)</small></li>
         <li>In MT4: <b>File → Open Data Folder</b>, put the file in <code>MQL4\\Experts</code>, then right-click <b>Expert Advisors → Refresh</b> in the Navigator.</li>
         <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and add <code>${esc(st.mt4Url)}</code> (exactly this, with no port — MT4 rejects other ports with error 5200).</li>
-        <li>Drag <b>GoldbookSync</b> onto any one chart, tick <b>Allow live trading</b>, press OK, and make sure the <b>AutoTrading</b> button is on. (It never places trades — MT4 just requires the switch for EAs to run.)</li>
+        <li>Drag <b>GoldbookSync</b> onto any one chart, tick <b>Allow live trading</b>, press OK, and make sure the <b>AutoTrading</b> button is on. (It only reads your trades unless you set its input <b>InpAllowTrading</b> to true to place orders from the <a href="#/order">Trade</a> page.)</li>
         <li>In the Account History tab right-click → <b>All History</b> so older trades can sync too.</li>
       </ol>
       <p class="muted">Keep one chart of each symbol you trade open in MT4 so the EA can screenshot it. Broker time offset: ${off == null ? 'unknown until first sync' : 'UTC' + (off >= 0 ? '+' : '−') + Math.abs(off / 3600)}.</p>
@@ -749,6 +766,15 @@ async function settingsView() {
       : '<p class="muted">None yet.</p>'}
     </section>
 
+    <section class="card">
+      <div class="card-head"><h2>Claude — reports</h2><span class="status ${st.anthropicKeySet ? 'ok' : ''}">${st.anthropicKeySet ? 'API key saved' : 'No API key yet'}</span></div>
+      <p>The <a href="#/report">Report</a> page uses Claude to review your day, week or month. It needs an Anthropic API key: create one at <b>console.anthropic.com</b> → API keys, then paste it here. It's stored only in Goldbook's <code>data</code> folder on this computer and is never shown again or put in backups. Each report is billed to that key, usually a few cents.</p>
+      <form id="claudeset" class="keyrow">
+        <label>Anthropic API key<input name="anthropicKey" type="password" autocomplete="off" placeholder="${st.anthropicKeySet ? '•••••••• (saved — paste a new one to replace it)' : 'sk-ant-…'}"></label>
+        <button class="btn primary">Save key</button>${st.anthropicKeySet ? ' <button type="button" class="btn danger" id="claudedel">Remove key</button>' : ''}
+      </form>
+    </section>
+
     <section class="card"><h2>Backup</h2><p class="muted">Everything lives in the <code>data</code> folder next to the app. Download a copy of the journal (pictures stay in <code>data/images</code>).</p>
       <a class="btn" href="/api/export">Download backup (.json)</a></section>`;
 
@@ -762,6 +788,17 @@ async function settingsView() {
   $('#stmt').onchange = e => importStatement(e.target.files[0]);
   $('#tvset').onsubmit = async e => { e.preventDefault(); await api('/settings', { method: 'PUT', body: readForm(e.target) }); await getSettings(true); toast('Saved'); };
   $$('[data-delalert]').forEach(b => b.onclick = async () => { await api('/alerts/' + b.dataset.delalert, { method: 'DELETE' }); route(); });
+  $('#claudeset').onsubmit = async e => {
+    e.preventDefault();
+    const key = e.target.anthropicKey.value.trim();
+    if (!key) return toast('Paste your Anthropic API key first', true);
+    try { await api('/settings', { method: 'PUT', body: { anthropicKey: key } }); toast('API key saved'); route(); }
+    catch (err) { toast(err.message, true); }
+  };
+  if ($('#claudedel')) $('#claudedel').onclick = async () => {
+    if (!confirm('Remove the Anthropic API key from Goldbook? Reports stop working until you add one again.')) return;
+    await api('/settings', { method: 'PUT', body: { anthropicKey: '' } }); toast('API key removed'); route();
+  };
   $('#autochart').onchange = async e => {
     await api('/settings', { method: 'PUT', body: { autoChartMode: e.target.value } });
     toast('Saved'); autoChartPictures();

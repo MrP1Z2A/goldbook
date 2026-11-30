@@ -13,6 +13,7 @@
     "node": ">=18"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
     "express": "^4.21.2",
     "lightweight-charts": "4.2.0"
   },
