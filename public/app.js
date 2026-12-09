@@ -172,6 +172,31 @@ function setupDesktop() {
   };
 }
 
+// ---------- trading account switcher ----------
+// 'all', an account number, or '' (trades with no account, e.g. added by hand).
+// Not chosen yet = follow the account MT4 is logged into.
+let accountChoice = pref('gb-account');
+const accountLabel = a => (a.account === '' ? 'Added by hand' : '#' + a.account);
+const inAccount = t => accountChoice == null || accountChoice === 'all' || String(t.account ?? '') === accountChoice;
+const accountTrades = async () => (await api('/trades')).filter(inAccount);
+
+async function setupAccounts(rerender) {
+  let data;
+  try { data = await api('/accounts'); } catch { return; }
+  const sel = $('#acct');
+  if (accountChoice == null || (accountChoice !== 'all' && !data.accounts.some(a => a.account === accountChoice))) {
+    accountChoice = data.live || data.accounts[0]?.account || 'all';
+  }
+  const total = data.accounts.reduce((s, a) => s + a.trades, 0);
+  sel.innerHTML = `<option value="all">All accounts (${total})</option>` + data.accounts.map(a =>
+    `<option value="${esc(a.account)}" title="${esc(a.server || a.broker || '')}">${esc(accountLabel(a))} (${a.trades})${a.account === data.live ? ' · in MT4' : ''}</option>`).join('');
+  sel.title = 'Trading account — the number in brackets is how many trades it has';
+  sel.value = accountChoice;
+  sel.hidden = data.accounts.length < 2;
+  sel.onchange = () => { accountChoice = sel.value; pref('gb-account', sel.value); route(); };
+  if (rerender) route();
+}
+
 // While Goldbook is open, save a picture of each newly closed trade (winners by default).
 let autoBusy = false;
 const autoFailed = new Set();
@@ -297,7 +322,14 @@ function tradeTable(trades) {
 // ---------- dashboard ----------
 let calMonth = null;
 async function dashboard() {
-  const trades = await api('/trades');
+  const trades = await accountTrades();
+  if (!trades.length && accountChoice && accountChoice !== 'all') {
+    view.innerHTML = `<div class="card hero"><h1>No trades on ${accountChoice === '' ? 'hand-added trades' : 'account #' + esc(accountChoice)} yet</h1>
+      <p>Trades you open on this account in MetaTrader 4 appear here automatically. Your other accounts are in the account menu at the top.</p>
+      <p><a class="btn" href="#/live">Watch live trades</a> <button class="btn" id="showall">Show all accounts</button></p></div>`;
+    $('#showall').onclick = () => { accountChoice = 'all'; pref('gb-account', 'all'); $('#acct').value = 'all'; route(); };
+    return;
+  }
   if (!trades.length) {
     view.innerHTML = `<div class="card hero"><h1>Welcome to Goldbook</h1>
       <p>Your trades will appear here automatically once MetaTrader 4 is connected.</p>
@@ -420,7 +452,7 @@ function renderCalendar(closed) {
 // ---------- trades list ----------
 async function tradesList(query) {
   const params = new URLSearchParams(query || '');
-  const trades = await api('/trades');
+  const trades = await accountTrades();
   const f = { q: '', result: 'all', from: params.get('day') || '', to: params.get('day') || '' };
   view.innerHTML = `
     <div class="page-head"><h1>Trades</h1><div><label class="btn">Import MT4 statement<input type="file" id="stmt" accept=".htm,.html" hidden></label> <a class="btn primary" href="#/new">+ New trade</a></div></div>
@@ -807,6 +839,7 @@ async function settingsView() {
 }
 
 setupDesktop();
-route();
+setupAccounts().finally(route);              // pick the account before the first page shows
+setInterval(() => setupAccounts(false), 30000); // notice a new account when you log into it in MT4
 autoChartPictures();
 setInterval(autoChartPictures, desktop ? 5000 : 20000); // desktop: photo soon after the close

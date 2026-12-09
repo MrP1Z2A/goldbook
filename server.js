@@ -230,6 +230,24 @@ app.get('/api/export', (req, res) => {
   res.attachment(`goldbook-backup-${new Date().toISOString().slice(0, 10)}.json`).json({ ...db.dump(), settings });
 });
 
+// ---------- trading accounts (for the account switcher) ----------
+app.get('/api/accounts', (req, res) => {
+  const map = new Map();
+  for (const t of db.dump().trades) {
+    const key = t.account ?? '';
+    const a = map.get(key) || { account: key, broker: '', trades: 0, last: 0 };
+    a.trades++;
+    a.broker ||= t.broker || '';
+    a.last = Math.max(a.last, t.closeTime || t.openTime || 0);
+    map.set(key, a);
+  }
+  // The account MT4 is logged into right now, even before it has any trades.
+  const liveAcc = live && nowS() - live.at <= 15 && live.account?.number ? String(live.account.number) : null;
+  if (liveAcc && !map.has(liveAcc)) map.set(liveAcc, { account: liveAcc, broker: live.account.server || '', trades: 0, last: 0 });
+  if (liveAcc) map.get(liveAcc).server = live.account.server || '';
+  res.json({ live: liveAcc, accounts: [...map.values()].sort((a, b) => (b.account === liveAcc) - (a.account === liveAcc) || b.last - a.last) });
+});
+
 // ---------- reports written by Claude ----------
 app.get('/api/reports', (req, res) =>
   res.json(db.listReports().map(({ text, ...r }) => r)));
@@ -248,9 +266,13 @@ app.post('/api/reports', async (req, res) => {
   reportBusy = true;
   try {
     const period = ['day', 'week', 'month'].includes(req.body.period) ? req.body.period : 'day';
-    const out = await writeReport({ period, date: req.body.date, trades: db.dump().trades, settings: db.settings() });
-    if (out.empty) return res.status(400).json({ error: `No closed trades in ${out.range.label}.` });
+    // Report on one account ('' = trades without an account, e.g. added by hand), or all when not given.
+    const account = typeof req.body.account === 'string' && req.body.account !== 'all' ? req.body.account : null;
+    const trades = account == null ? db.dump().trades : db.dump().trades.filter(t => (t.account ?? '') === account);
+    const out = await writeReport({ period, date: req.body.date, trades, settings: db.settings() });
+    if (out.empty) return res.status(400).json({ error: `No closed trades${account ? ' on account ' + account : ''} in ${out.range.label}.` });
     const rep = db.addReport({
+      account,
       period: out.range.period, label: out.range.label, start: out.range.start, end: out.range.end,
       stats: out.stats, text: out.text, model: out.model, usage: out.usage, truncated: out.truncated,
     });

@@ -32,7 +32,7 @@ async function reportView(id) {
     <div class="page-head"><h1>Report</h1></div>
     <section class="grid2 report-grid">
       <div class="card">
-        <h2>New report</h2>
+        <h2>New report <small class="muted">· ${accountChoice && accountChoice !== 'all' ? (accountChoice === '' ? 'hand-added trades' : 'account #' + esc(accountChoice)) : 'all accounts'}</small></h2>
         ${st.anthropicKeySet ? '' : `<p class="warn">Add your Anthropic API key under <a href="#/settings">Connect → Claude</a> first.</p>`}
         <div class="seg seg3" id="period">
           ${['day', 'week', 'month'].map(p => `<button data-v="${p}" class="${p === period ? 'on' : ''}">${PERIOD_NAMES[p]}</button>`).join('')}
@@ -45,7 +45,7 @@ async function reportView(id) {
         <h2>Past reports</h2>
         ${list.length ? `<ul class="report-list">${list.map(r => `
           <li class="${current?.id === r.id ? 'on' : ''}"><a href="#/report/${r.id}">
-            <span><b>${esc(PERIOD_NAMES[r.period])}</b> · ${esc(r.label)}</span>
+            <span><b>${esc(PERIOD_NAMES[r.period])}</b> · ${esc(r.label)}${r.account ? ` <small class="muted">#${esc(r.account)}</small>` : ''}</span>
             <span class="${cls(r.stats?.net)}">${fmtMoney(r.stats?.net)}</span></a></li>`).join('')}</ul>`
           : '<p class="muted">None yet.</p>'}
       </div>
@@ -65,7 +65,7 @@ async function reportView(id) {
     const started = Date.now();
     const tick = setInterval(() => { status.textContent = `Claude is writing the report… ${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
     try {
-      const rep = await api('/reports', { body: { period: pref('gb-report-period') || 'day', date: $('#rdate').value } });
+      const rep = await api('/reports', { body: { period: pref('gb-report-period') || 'day', date: $('#rdate').value, account: accountChoice ?? 'all' } });
       location.hash = '#/report/' + rep.id;
     } catch (e) {
       status.textContent = e.message; status.classList.add('warn'); btn.disabled = false;
@@ -84,7 +84,7 @@ function reportHtml(r) {
   const s = r.stats || {};
   const created = new Date(r.createdAt * 1000).toLocaleString();
   return `
-    <div class="card-head"><h2>${esc(PERIOD_NAMES[r.period])} report · ${esc(r.label)}</h2>
+    <div class="card-head"><h2>${esc(PERIOD_NAMES[r.period])} report · ${esc(r.label)}${r.account ? ` · #${esc(r.account)}` : ''}</h2>
       <button class="btn sm danger" id="delrep">Delete</button></div>
     <div class="report-kpis">
       ${kpi('Net P/L', fmtMoney(s.net), cls(s.net))}${kpi('Trades', `${s.trades} <small>${s.wins}W / ${s.losses}L</small>`)}

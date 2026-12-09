@@ -50,6 +50,10 @@ The **Report** page writes a **daily, weekly or monthly** review of your trading
 
 It needs an Anthropic API key: create one at console.anthropic.com and paste it under **Connect → Claude**. The key stays in the `data` folder on this computer (never shown again, not in backups). Writing a report sends that period's trades and notes to Anthropic and is billed to your key, usually a few cents.
 
+## More than one trading account
+
+Every trade remembers which MT4 account it came from. When you have more than one, an **account menu** appears at the top right: pick an account to see only its dashboard, stats, calendar, trades, profit target / loss limit and reports, or **All accounts** to combine them. Goldbook starts on the account MT4 is logged into. To connect a new account, just log into it in MT4 — the GoldbookSync EA follows whichever account MT4 is on.
+
 ## Watch your trades live
 
 The **Live** page shows the trades you have open in MT4, updating every second: live P/L, entry and current price, the move in pips (or price for gold), R so far, what you'd make or lose at your stop loss and take profit, a bar from SL to TP with the price on it, and a small price line. Pending orders are listed too, and trades that close while you watch are announced and linked to their journal page.

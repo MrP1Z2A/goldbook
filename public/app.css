@@ -140,6 +140,8 @@ textarea { resize: vertical; }
 .keyrow input { font-family: ui-monospace, Consolas, monospace; }
 
 /* desktop app: your TradingView docked beside Goldbook */
+.acct { margin-left: auto; width: auto; max-width: 230px; padding: 6px 8px; font-size: 13px; flex: none; }
+.acct + .tv-toggle { margin-left: 0; }
 .tv-toggle { margin-left: auto; }
 .tv-toggle.on { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); font-weight: 600; }
 body.desktop { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
