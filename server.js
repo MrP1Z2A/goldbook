@@ -82,19 +82,25 @@ app.post('/api/mt4/sync', requireKey, (req, res) => {
 });
 
 // ---------- Live data from MT4 (for the position size calculator) ----------
-// The EA posts the account balance, prices and each symbol's contract details every few seconds.
+// The EA posts the account, your open trades, prices and each symbol's contract details every second.
 let live = null;
 const nowS = () => Math.floor(Date.now() / 1000);
 
 app.post('/api/mt4/live', requireKey, (req, res) => {
   const b = req.body || {};
-  live = { at: nowS(), account: b.account || {}, symbols: Array.isArray(b.symbols) ? b.symbols.slice(0, 200) : [] };
+  live = {
+    at: nowS(),
+    account: b.account || {},
+    symbols: Array.isArray(b.symbols) ? b.symbols.slice(0, 200) : [],
+    orders: Array.isArray(b.orders) ? b.orders.slice(0, 500) : [], // open trades, for the Live page
+    brokerTime: Number(b.time) || null,
+  };
   res.json({ ok: true });
 });
 
 app.get('/api/mt4/live', (req, res) => {
   const connected = !!live && nowS() - live.at <= 15;
-  res.json({ connected, ...(live || { account: null, symbols: [] }), age: live ? nowS() - live.at : null });
+  res.json({ connected, ...(live || { account: null, symbols: [], orders: [] }), age: live ? nowS() - live.at : null });
 });
 
 // The EA file, pre-filled with this server's address and key.

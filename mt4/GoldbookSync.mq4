@@ -4,8 +4,8 @@
 //| It only READS trades - it never opens, changes or closes orders.  |
 //+------------------------------------------------------------------+
 #property copyright "Goldbook"
-#property version   "1.11"
-#property description "Syncs trades, screenshots and replay candles to Goldbook, plus prices and contract sizes for its calculator. Read-only."
+#property version   "1.20"
+#property description "Syncs trades, screenshots and replay candles to Goldbook, shows your open trades live in Goldbook, and sends prices and contract sizes for its calculator. Read-only."
 #property strict
 
 input string          InpServerUrl   = "http://127.0.0.1";      // Goldbook address (also add it to Tools > Options > Expert Advisors > WebRequest)
@@ -24,7 +24,8 @@ int      g_known[];      // open tickets already sent
 datetime g_lastClose;    // newest close time already sent
 string   g_gvName;
 datetime g_lastErrPrint = 0;
-int      g_waitTicks = 0;  // timer ticks spent waiting for MT4 to download candles
+int      g_waitTicks = 0;
+int      g_tick = 0;       // seconds since the last journal sync  // timer ticks spent waiting for MT4 to download candles
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -39,7 +40,7 @@ int OnInit()
    else                              g_lastClose = TimeCurrent() - InpHistoryDays * 86400;
    if(InpResendDays > 0) g_lastClose = MathMin(g_lastClose, TimeCurrent() - InpResendDays * 86400);
    ArrayResize(g_known, 0);
-   EventSetTimer(MathMax(1, InpPollSeconds));
+   EventSetTimer(1); // open trades live every second; journal sync every InpPollSeconds
    Print("GoldbookSync started. Sending trades closed after ", TimeToString(g_lastClose), " to ", InpServerUrl);
    return INIT_SUCCEEDED;
 }
@@ -50,6 +51,8 @@ void OnTimer()
 {
    if(!IsConnected()) return;
    PollLive();
+   if(++g_tick < MathMax(1, InpPollSeconds)) return;
+   g_tick = 0;
    SyncOpen();
    SyncClosed();
 }
@@ -282,8 +285,8 @@ bool PostRaw(string path, string json, string &response, int timeout)
 }
 
 //+------------------------------------------------------------------+
-//| Balance, prices and contract details for Goldbook's position size |
-//| calculator.                                                       |
+//| Every second: balance, your open trades (for the Live page) and   |
+//| prices/contract details (for the calculator). Read-only.          |
 //+------------------------------------------------------------------+
 void PollLive()
 {
@@ -302,9 +305,32 @@ void PollLive()
       if(i > 0) j += ",";
       j += SymbolJson(SymbolName(i, true));
    }
-   j += "]}";
+   j += "],\"orders\":[";
+   bool first = true;
+   for(int k = 0; k < OrdersTotal(); k++)
+   {
+      if(!OrderSelect(k, SELECT_BY_POS, MODE_TRADES)) continue;
+      int d = (int)MarketInfo(OrderSymbol(), MODE_DIGITS);
+      if(!first) j += ",";
+      first = false;
+      j += "{\"ticket\":" + IntegerToString(OrderTicket())
+         + ",\"symbol\":\"" + Esc(OrderSymbol()) + "\""
+         + ",\"type\":" + IntegerToString(OrderType())
+         + ",\"lots\":" + DoubleToString(OrderLots(), 2)
+         + ",\"openPrice\":" + DoubleToString(OrderOpenPrice(), d)
+         + ",\"price\":" + DoubleToString(OrderClosePrice(), d)   // current close price (bid for buys, ask for sells)
+         + ",\"sl\":" + DoubleToString(OrderStopLoss(), d)
+         + ",\"tp\":" + DoubleToString(OrderTakeProfit(), d)
+         + ",\"profit\":" + DoubleToString(OrderProfit(), 2)
+         + ",\"swap\":" + DoubleToString(OrderSwap(), 2)
+         + ",\"commission\":" + DoubleToString(OrderCommission(), 2)
+         + ",\"digits\":" + IntegerToString(d)
+         + ",\"openTime\":" + IntegerToString((int)OrderOpenTime())
+         + ",\"comment\":\"" + Esc(OrderComment()) + "\"}";
+   }
+   j += "],\"time\":" + IntegerToString((int)TimeCurrent()) + "}";
    string ignored;
-   PostRaw("/api/mt4/live", j, ignored, 3000);
+   PostRaw("/api/mt4/live", j, ignored, 2000);
 }
 
 string SymbolJson(string s)

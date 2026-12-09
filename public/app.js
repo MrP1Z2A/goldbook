@@ -213,6 +213,7 @@ const routes = [
   [/^#\/new$/, newTrade, 'new'],
   [/^#\/chart$/, chartView, 'chart'],
   [/^#\/calc$/, calcView, 'calc'],
+  [/^#\/live$/, liveView, 'live'],
   [/^#\/report(?:\/(\w+))?$/, reportView, 'report'],
   [/^#\/settings$/, settingsView, 'settings'],
 ];
@@ -717,7 +718,7 @@ async function settingsView() {
     <section class="card">
       <div class="card-head"><h2>MetaTrader 4 — automatic sync</h2>
         <span class="status ${last ? 'ok' : ''}">${last ? `Last sync ${fmtTime(last.at - new Date().getTimezoneOffset() * 60)} · account ${esc(last.account)} ${esc(last.broker)}` : 'Not connected yet'}</span></div>
-      <p>The <b>GoldbookSync</b> Expert Advisor sends every trade you open or close — with prices, profit, commission, swap, a chart screenshot at entry and exit, and the candles needed for replay.</p>
+      <p>The <b>GoldbookSync</b> Expert Advisor sends every trade you open or close — with prices, profit, commission, swap, a chart screenshot at entry and exit, and the candles needed for replay. While MT4 is running, your open trades also show on the <a href="#/live">Live</a> page, updated every second (needs GoldbookSync 1.20 or later).</p>
       <ol class="steps">
         <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(already contains your key)</small></li>
         <li>In MT4: <b>File → Open Data Folder</b>, put the file in <code>MQL4\\Experts</code>, then right-click <b>Expert Advisors → Refresh</b> in the Navigator.</li>

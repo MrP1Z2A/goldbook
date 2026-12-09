@@ -50,6 +50,12 @@ The **Report** page writes a **daily, weekly or monthly** review of your trading
 
 It needs an Anthropic API key: create one at console.anthropic.com and paste it under **Connect → Claude**. The key stays in the `data` folder on this computer (never shown again, not in backups). Writing a report sends that period's trades and notes to Anthropic and is billed to your key, usually a few cents.
 
+## Watch your trades live
+
+The **Live** page shows the trades you have open in MT4, updating every second: live P/L, entry and current price, the move in pips (or price for gold), R so far, what you'd make or lose at your stop loss and take profit, a bar from SL to TP with the price on it, and a small price line. Pending orders are listed too, and trades that close while you watch are announced and linked to their journal page.
+
+It uses the same GoldbookSync EA (version 1.20 or later) — see **Connect MetaTrader 4** above; if MT4 isn't sending, the Live page shows the steps. Nothing to set up beyond that, and the EA still only reads your trades.
+
 ## Position size calculator
 
 The **Calculator** page works out the lot size for gold and currency pairs. Pick the symbol and Buy or Sell, then enter the **entry price**, **stop loss price**, optional take profit, and your risk as **%** of your balance or as an **amount** (each fills in the other).
