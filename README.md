@@ -35,7 +35,7 @@ The **Connect** page in the app walks you through this, and its download button 
 2. In MT4: **File → Open Data Folder**, copy the file into `MQL4\Experts`, then in the Navigator right-click **Expert Advisors → Refresh**.
 3. **Tools → Options → Expert Advisors** → tick **Allow WebRequest for listed URL** and add `http://127.0.0.1` (no port — MT4 rejects custom ports with error 5200, so Goldbook also answers on port 80 for the EA).
 4. Drag **GoldbookSync** onto one chart, tick **Allow live trading**, OK, and switch **AutoTrading** on.
-   The EA only *reads* your trades. It never opens, modifies or closes anything — MT4 simply won't run any EA without that switch.
+   By default the EA only *reads* your trades. It places, changes or closes orders only if you set its input **InpAllowTrading** to `true` (see **Place orders from Goldbook** below).
 5. In the **Account History** tab right-click → **All History**, so older trades can sync too (the first run sends the last 30 days).
 
 Tips:
@@ -58,7 +58,18 @@ Every trade remembers which MT4 account it came from. When you have more than on
 
 The **Live** page shows the trades you have open in MT4, updating every second: live P/L, entry and current price, the move in pips (or price for gold), R so far, what you'd make or lose at your stop loss and take profit, a bar from SL to TP with the price on it, and a small price line. Pending orders are listed too, and trades that close while you watch are announced and linked to their journal page.
 
-It uses the same GoldbookSync EA (version 1.20 or later) — see **Connect MetaTrader 4** above; if MT4 isn't sending, the Live page shows the steps. Nothing to set up beyond that, and the EA still only reads your trades.
+It uses the same GoldbookSync EA (version 1.20 or later) — see **Connect MetaTrader 4** above; if MT4 isn't sending, the Live page shows the steps. Nothing to set up beyond that.
+
+## Place orders from Goldbook
+
+With GoldbookSync **1.30** you can trade from Goldbook instead of MT4's own windows (MT4 must still be running, minimised is fine):
+
+- **Calculator page** — after it works out the lot size, choose Market, Limit or Stop and press the Buy/Sell button. You see the full order (lots, entry, SL, TP, risk, reward, margin, account) and confirm it; MT4's answer appears under the button.
+- **Live page** — each open trade has **Save SL/TP** and **Close trade**; pending orders have **Cancel**. Each one asks you to confirm.
+
+To switch it on: in MT4, right-click the chart → **Expert Advisors → Properties → Inputs**, set **InpAllowTrading** to `true`, and make sure **Allow live trading** (Common tab) and the **AutoTrading** button are on.
+
+Safety: orders are accepted only from the Goldbook page on this computer, only while MT4 is connected, and are cancelled if MT4 doesn't pick them up within 15 seconds, so nothing fires later by surprise. The calculator won't let you send an order that needs more margin than you have free. Try it on a demo account first.
 
 ## Position size calculator
 

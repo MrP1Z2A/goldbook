@@ -20,10 +20,14 @@ async function liveView() {
   let lv = await api('/mt4/live');
   let known = null; // tickets seen on the previous update, to notice closed trades
   const closedNow = [];
+  const status = new Map(); // ticket -> { text, st } from the last close / SL-TP change
+  let busy = false;         // an order is on its way to MT4
+  let canTrade = false;
 
   view.innerHTML = `
     <div class="page-head"><h1>Live trades</h1><span id="livestate" class="status"></span></div>
     <section class="kpis" id="liveacct"></section>
+    <p class="muted small" id="livenote" hidden></p>
     <section id="livepos"></section>
     <section class="card" id="livepending" hidden></section>
     <section class="card" id="liveclosed" hidden></section>
@@ -75,6 +79,13 @@ async function liveView() {
       </div>
       ${bar}
       ${sparkline(hist, net >= 0)}
+      ${canTrade ? `<div class="lctl">
+        <label>SL<input class="mini" data-f="sl" type="number" step="any" value="${o.sl > 0 ? fix(o.sl, d) : ''}" placeholder="none" aria-label="Stop loss for #${o.ticket}"></label>
+        <label>TP<input class="mini" data-f="tp" type="number" step="any" value="${o.tp > 0 ? fix(o.tp, d) : ''}" placeholder="none" aria-label="Take profit for #${o.ticket}"></label>
+        <button class="btn sm" data-act="modify">Save SL/TP</button>
+        <button class="btn sm danger" data-act="close">Close trade</button>
+      </div>` : ''}
+      <p class="order-status ${status.get(o.ticket)?.st || ''}">${esc(status.get(o.ticket)?.text || '')}</p>
       <div class="lcard-foot muted">
         <span>Open ${age != null ? fmtDur(age) : '—'} · swap ${fmtMoney(o.swap || 0)} · commission ${fmtMoney(o.commission || 0)}${o.comment ? ' · ' + esc(o.comment) : ''}</span>
         <span>${desktop ? `<button class="link" data-tv="${esc(o.symbol)}">Show in TradingView</button>` : ''}${jid ? ` <a href="#/trade/${jid}">Journal →</a>` : ''}</span>
@@ -95,13 +106,26 @@ async function liveView() {
       ${kpi('Floating P/L', fmtMoney(floating), cls(floating))}${kpi('Equity', money(a.equity, a.currency))}
       ${kpi('Balance', money(a.balance, a.currency))}${kpi('Free margin', money(a.freeMargin, a.currency))}` : '';
 
-    el('livepos').innerHTML = !lv.connected ? ''
-      : positions.length ? `<div class="lcards">${positions.map(card).join('')}</div>`
-      : '<div class="card"><p class="muted">No open trades right now. When you open one in MT4 it appears here within a second.</p></div>';
+    canTrade = !tradingBlocked(lv);
+    el('livenote').hidden = !lv.connected || canTrade;
+    el('livenote').textContent = lv.connected && !canTrade ? 'To close trades or change SL/TP from here: ' + tradingBlocked(lv) : '';
+    // Don't redraw the cards while you're typing a new SL/TP or an order is on its way.
+    const typing = el('livepos').contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+    if (!typing && !busy) {
+      el('livepos').innerHTML = !lv.connected ? ''
+        : positions.length ? `<div class="lcards">${positions.map(card).join('')}</div>`
+        : '<div class="card"><p class="muted">No open trades right now. When you open one in MT4 it appears here within a second.</p></div>';
+      bindTradeButtons();
+    }
 
     el('livepending').hidden = !pending.length;
-    if (pending.length) el('livepending').innerHTML = `<h2>Pending orders</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ticket</th><th>Symbol</th><th>Type</th><th>Lots</th><th>Price</th><th>Now</th><th>Stop loss</th><th>Take profit</th></tr></thead><tbody>
-      ${pending.map(o => { const d = o.digits ?? 5; return `<tr><td>#${o.ticket}</td><td><b>${esc(o.symbol)}</b></td><td><span class="badge ${o.type % 2 ? 'sell' : 'buy'}">${esc(LIVE_TYPES[o.type])}</span></td><td>${o.lots.toFixed(2)}</td><td>${fix(o.openPrice, d)}</td><td>${fix(o.price, d)}</td><td>${o.sl > 0 ? fix(o.sl, d) : '—'}</td><td>${o.tp > 0 ? fix(o.tp, d) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
+    if (!pending.length) el('livepending').innerHTML = '';
+    if (pending.length && !busy) {
+      el('livepending').innerHTML = `<h2>Pending orders</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ticket</th><th>Symbol</th><th>Type</th><th>Lots</th><th>Price</th><th>Now</th><th>Stop loss</th><th>Take profit</th><th></th></tr></thead><tbody>
+      ${pending.map(o => { const d = o.digits ?? 5; return `<tr data-ticket="${o.ticket}"><td>#${o.ticket}</td><td><b>${esc(o.symbol)}</b></td><td><span class="badge ${o.type % 2 ? 'sell' : 'buy'}">${esc(LIVE_TYPES[o.type])}</span></td><td>${o.lots.toFixed(2)}</td><td>${fix(o.openPrice, d)}</td><td>${fix(o.price, d)}</td><td>${o.sl > 0 ? fix(o.sl, d) : '—'}</td><td>${o.tp > 0 ? fix(o.tp, d) : '—'}</td>
+        <td>${canTrade ? '<button class="btn sm danger" data-act="cancel">Cancel</button>' : ''} <span class="order-status ${status.get(o.ticket)?.st || ''}">${esc(status.get(o.ticket)?.text || '')}</span></td></tr>`; }).join('')}</tbody></table></div>`;
+      bindTradeButtons();
+    }
 
     el('liveclosed').hidden = !closedNow.length;
     if (closedNow.length) el('liveclosed').innerHTML = `<h2>Closed while you watched</h2><ul class="lclosed">${closedNow.map(c => `<li><b>${esc(c.symbol)}</b> ${c.type ? 'SELL' : 'BUY'} ${c.lots.toFixed(2)} · #${c.ticket} · last seen <span class="${cls(c.net)}">${fmtMoney(c.net)}</span>${c.jid ? ` · <a href="#/trade/${c.jid}">open in journal</a>` : Date.now() - c.seenAt < 60000 ? ' · <span class="muted">saving to the journal…</span>' : ' · <span class="muted">not in the journal yet — the EA adds it on its next sync</span>'}</li>`).join('')}</ul>`;
@@ -109,6 +133,35 @@ async function liveView() {
     el('livehelp').hidden = lv.connected;
     if (!lv.connected) el('livehelp').innerHTML = connectHelp(st);
     $$('[data-tv]').forEach(b => b.onclick = () => showInTradingView(tvSymbol(b.dataset.tv, st)));
+  }
+
+  // Close / change SL-TP / cancel, after you confirm. Goes to MT4 through the GoldbookSync EA.
+  function bindTradeButtons() {
+    $$('#livepos [data-act], #livepending [data-act]').forEach(b => b.onclick = async () => {
+      const box = b.closest('[data-ticket]'), ticket = Number(box.dataset.ticket);
+      const o = lv.orders.find(x => x.ticket === ticket);
+      if (!o || busy) return;
+      const d = o.digits ?? 5, net = o.profit + (o.swap || 0) + (o.commission || 0);
+      let body, verb, question;
+      if (b.dataset.act === 'close') {
+        body = { action: 'close', ticket }; verb = 'Closing';
+        question = `Close #${ticket} ${LIVE_TYPES[o.type]} ${o.lots.toFixed(2)} ${o.symbol} at market?\n\nP/L right now: ${fmtMoney(net)}`;
+      } else if (b.dataset.act === 'cancel') {
+        body = { action: 'close', ticket }; verb = 'Cancelling';
+        question = `Cancel pending order #${ticket} ${LIVE_TYPES[o.type]} ${o.lots.toFixed(2)} ${o.symbol} at ${fix(o.openPrice, d)}?`;
+      } else {
+        const sl = $('[data-f=sl]', box).value, tp = $('[data-f=tp]', box).value;
+        body = { action: 'modify', ticket, sl, tp }; verb = 'Updating';
+        question = `Change #${ticket} ${o.symbol}:\n\nStop loss: ${o.sl > 0 ? fix(o.sl, d) : 'none'} → ${sl || 'none'}\nTake profit: ${o.tp > 0 ? fix(o.tp, d) : 'none'} → ${tp || 'none'}`;
+      }
+      if (!confirm(question)) return;
+      busy = true;
+      document.activeElement?.blur();
+      const say = (text, st) => { status.set(ticket, { text, st }); const p = $('.order-status', box); if (p) { p.textContent = text; p.className = 'order-status ' + st; } };
+      await sendToMt4(body, verb, say);
+      busy = false;
+      render();
+    });
   }
 
   async function update() {
@@ -150,7 +203,7 @@ async function liveView() {
 function connectHelp(st) {
   return `<h2>Connect MetaTrader 4 to see your trades live</h2>
     <ol class="steps">
-      <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(version 1.20 — already contains your key)</small></li>
+      <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(version 1.30 — already contains your key)</small></li>
       <li>In MT4: <b>File → Open Data Folder</b> → open <code>MQL4\\Experts</code> and put the file there, replacing the old <code>GoldbookSync.mq4</code>.</li>
       <li>In MT4's <b>Navigator</b> (Ctrl+N), right-click <b>Expert Advisors → Refresh</b>.</li>
       <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and make sure <code>${esc(st.mt4Url || 'http://127.0.0.1')}</code> is in the list (no port number).</li>

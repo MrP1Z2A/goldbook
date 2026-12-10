@@ -16,4 +16,13 @@ input[readonly] { color: var(--muted); }
 .calc-grid small { color: var(--muted); font-size: 11px; }
 .small { font-size: 12px; }
 .warn { color: var(--neg); font-size: 13px; }
+/* order button (Calculator) and order controls (Live) */
+.order-box { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+.big-btn { width: 100%; justify-content: center; padding: 12px; font-size: 16px; font-weight: 700; color: #fff; }
+.big-btn.buy { background: var(--pos); border-color: var(--pos); }
+.big-btn.sell { background: var(--neg); border-color: var(--neg); }
+.big-btn:disabled { opacity: .4; cursor: not-allowed; }
+.order-status { margin: 8px 0 0; font-size: 13px; min-height: 18px; }
+.order-status.ok { color: var(--pos); }
+.order-status.bad { color: var(--neg); }
 @media (max-width: 560px) { .calc-grid { grid-template-columns: 1fr; } }

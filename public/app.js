@@ -755,7 +755,7 @@ async function settingsView() {
         <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(already contains your key)</small></li>
         <li>In MT4: <b>File → Open Data Folder</b>, put the file in <code>MQL4\\Experts</code>, then right-click <b>Expert Advisors → Refresh</b> in the Navigator.</li>
         <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and add <code>${esc(st.mt4Url)}</code> (exactly this, with no port — MT4 rejects other ports with error 5200).</li>
-        <li>Drag <b>GoldbookSync</b> onto any one chart, tick <b>Allow live trading</b>, press OK, and make sure the <b>AutoTrading</b> button is on. (It only reads your trades and never places, changes or closes anything — MT4 just requires the switch for EAs to run.)</li>
+        <li>Drag <b>GoldbookSync</b> onto any one chart, tick <b>Allow live trading</b>, press OK, and make sure the <b>AutoTrading</b> button is on. (It only reads your trades unless you set its input <b>InpAllowTrading</b> to true, which lets you place orders from the <a href="#/calc">Calculator</a> and close or change trades on the <a href="#/live">Live</a> page.)</li>
         <li>In the Account History tab right-click → <b>All History</b> so older trades can sync too.</li>
       </ol>
       <p class="muted">Keep one chart of each symbol you trade open in MT4 so the EA can screenshot it. Broker time offset: ${off == null ? 'unknown until first sync' : 'UTC' + (off >= 0 ? '+' : '−') + Math.abs(off / 3600)}.</p>

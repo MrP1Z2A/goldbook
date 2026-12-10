@@ -58,10 +58,42 @@ function sizePosition({ spec, side, entry, sl, tp, riskMoney, balance }) {
   return out;
 }
 
+// ---------- orders to MT4 (used by the Calculator and Live pages) ----------
+const ORDER_TYPES = { 0: 'Buy', 1: 'Sell', 2: 'Buy limit', 3: 'Sell limit', 4: 'Buy stop', 5: 'Sell stop' };
+
+// Why orders can't be sent right now, or '' if they can.
+function tradingBlocked(lv) {
+  if (!lv?.connected) return 'Start MT4 with the GoldbookSync EA to place orders from here.';
+  if (lv.account.allowTrading === undefined) return 'Placing orders needs GoldbookSync 1.30: download it from Connect and replace the old one in MT4.';
+  if (!lv.account.allowTrading) return 'Placing orders is switched off. In MT4, open the GoldbookSync settings → Inputs and set InpAllowTrading to true.';
+  if (!lv.account.tradeAllowed) return 'MT4 is blocking trades: switch AutoTrading on and tick "Allow live trading" in the GoldbookSync settings.';
+  return '';
+}
+
+// Sends an order to MT4 and waits for MT4's answer. `say(text, state)` shows progress (state: '', 'ok', 'bad').
+async function sendToMt4(body, verb, say) {
+  say(`${verb}… waiting for MT4`, '');
+  try {
+    const { id } = await api('/mt4/order', { body });
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      const c = await api('/mt4/order/' + id);
+      if (['done', 'failed', 'expired'].includes(c.status)) {
+        const ok = c.status === 'done';
+        say(ok ? `Done${c.resultTicket ? ' — ticket #' + c.resultTicket : ''}.${c.message ? ' ' + c.message : ''}` : `Not done: ${c.message || c.status}`, ok ? 'ok' : 'bad');
+        toast(ok ? 'MT4: done' : 'MT4: ' + (c.message || c.status), !ok);
+        return ok;
+      }
+    }
+    say('No answer from MT4 yet. Check MT4\'s Trade tab before trying again, so you don\'t do it twice.', 'bad');
+  } catch (e) { say(e.message, 'bad'); toast(e.message, true); }
+  return false;
+}
+
 async function calcView() {
   let lv = await api('/mt4/live');
   const state = {
-    symbol: pref('gb-calc-symbol') || '', side: pref('gb-calc-side') || 'buy',
+    symbol: pref('gb-calc-symbol') || '', side: pref('gb-calc-side') || 'buy', kind: 'market', busy: false,
     riskPct: Number(pref('gb-calc-riskpct')) || 1, riskMoney: null, lastEdited: 'pct',
     entry: null, sl: null, tp: null, manualBalance: Number(pref('gb-calc-balance')) || null,
   };
@@ -83,8 +115,9 @@ async function calcView() {
     <section class="card calc-card">
       <div class="card-head"><h2>Calculator</h2><span class="muted" id="specnote"></span></div>
       <div class="seg" id="side"><button data-v="buy" class="buy">Buy</button><button data-v="sell" class="sell">Sell</button></div>
-      <div class="row2">
+      <div class="row3">
         <label>Symbol<select id="sym"></select></label>
+        <label>Order<select id="kind"><option value="market">Market (now)</option><option value="limit">Limit</option><option value="stop">Stop</option></select></label>
         <label>Balance <span id="cur2"></span><input id="balance" type="number" step="any" min="0" inputmode="decimal"></label>
       </div>
       <div class="row3">
@@ -98,6 +131,11 @@ async function calcView() {
         <label>Risk amount <span id="cur1"></span><input id="riskmoney" type="number" step="any" min="0" inputmode="decimal"></label>
       </div>
       <div id="calc" class="calc"></div>
+      <div class="order-box">
+        <button class="btn big-btn" id="send" disabled></button>
+        <p class="muted small" id="sendnote"></p>
+        <p class="order-status" id="orderstatus" role="status"></p>
+      </div>
     </section>`;
 
   const el = id => $('#' + id);
@@ -111,10 +149,15 @@ async function calcView() {
 
   function render() {
     const s = spec(), cur = currency(), bal = balance(), d = s?.digits ?? 5;
+    // A market order fills at the current price, so size it from that price.
+    const marketLive = state.kind === 'market' && !!priceNow();
+    if (marketLive) state.entry = priceNow();
+    el('entry').readOnly = marketLive;
+    if (marketLive && document.activeElement !== el('entry')) el('entry').value = fix(state.entry, d);
     el('cur1').textContent = el('cur2').textContent = cur ? `(${cur})` : '';
     el('balance').readOnly = !!lv.connected;
     if (document.activeElement !== el('balance')) el('balance').value = bal ?? '';
-    el('usenow').hidden = !priceNow();
+    el('usenow').hidden = !priceNow() || marketLive;
     // keep % and amount in step with each other and the balance
     if (state.lastEdited === 'pct') state.riskMoney = bal > 0 && state.riskPct != null ? Math.round(bal * state.riskPct) / 100 : state.riskMoney;
     else if (bal > 0 && state.riskMoney != null) state.riskPct = (state.riskMoney / bal) * 100;
@@ -125,6 +168,9 @@ async function calcView() {
       : `${s.name}: 1 lot = ${s.contract.toLocaleString()} · ${money(s.tickValue / s.tickSize * s.point, cur)} per point per lot`;
 
     const r = sizePosition({ spec: s, side: state.side, entry: state.entry, sl: state.sl, tp: state.tp, riskMoney: state.riskMoney, balance: bal });
+    if (r.lots && r.margin != null && lv.connected && r.margin > lv.account.freeMargin) {
+      r.problems.push(`This needs ${money(r.margin, cur)} of margin but you only have ${money(lv.account.freeMargin, cur)} free, so MT4 would refuse it. Lower the risk or use a wider stop.`);
+    }
     el('calc').innerHTML = r.lots ? `
       <div class="calc-main"><span>Position size</span><b>${r.lots.toFixed(2)} lots</b></div>
       <div class="calc-grid">
@@ -137,6 +183,17 @@ async function calcView() {
       ${r.problems.length ? `<p class="warn">${esc(r.problems.join(' '))}</p>` : ''}`
       : `<p class="muted">${esc(r.problems.join(' ') || 'Fill in the entry, stop loss and risk.')}</p>`;
 
+    // Order button
+    state.result = r;
+    const type = { market: 0, limit: 2, stop: 4 }[state.kind] + (state.side === 'sell' ? 1 : 0);
+    state.type = type;
+    const blocked = tradingBlocked(lv) || (!liveSym() ? 'This symbol is not in MT4\'s Market Watch.' : '');
+    const send = el('send');
+    send.className = `btn big-btn ${state.side}`;
+    send.textContent = `${ORDER_TYPES[type]} ${r.lots ? r.lots.toFixed(2) : '—'} ${state.symbol}${state.kind === 'market' ? ' at market' : state.entry ? ' at ' + fix(state.entry, d) : ''}`;
+    send.disabled = !!blocked || !r.lots || r.problems.length > 0 || state.busy;
+    el('sendnote').innerHTML = esc(blocked || 'You\'ll be asked to confirm. The order goes to MT4 straight away.');
+
     const a = lv.account;
     el('mt4state').className = 'status' + (lv.connected ? ' ok' : '');
     el('mt4state').textContent = lv.connected ? `MT4 #${a.number} · balance ${money(a.balance, a.currency)}` : 'MT4 not connected — using standard contract sizes';
@@ -146,6 +203,23 @@ async function calcView() {
   fillSymbols(); setSide(state.side);
   el('sym').onchange = e => { state.symbol = e.target.value; pref('gb-calc-symbol', state.symbol); state.entry = state.sl = state.tp = null; el('entry').value = el('sl').value = el('tp').value = ''; render(); };
   $$('#side button').forEach(b => b.onclick = () => { setSide(b.dataset.v); render(); });
+  el('kind').onchange = e => { state.kind = e.target.value; render(); };
+  el('send').onclick = async () => {
+    const r = state.result, s = spec(), d = s.digits, cur = currency();
+    const lines = [
+      `${ORDER_TYPES[state.type]} ${r.lots.toFixed(2)} lots ${state.symbol}${state.kind === 'market' ? ' at market (about ' + fix(priceNow(), d) + ')' : ' at ' + fix(state.entry, d)}`,
+      `Stop loss ${fix(state.sl, d)} — risk ${money(r.risk, cur)}${r.riskPct != null ? ' (' + r.riskPct.toFixed(2) + '% of balance)' : ''}`,
+      state.tp ? `Take profit ${fix(state.tp, d)}${r.reward != null ? ' — reward ' + money(r.reward, cur) : ''}` : 'No take profit',
+      r.margin != null ? `Margin needed ${money(r.margin, cur)} (free margin ${money(lv.account.freeMargin, cur)})` : '',
+      `Account #${lv.account.number} (${lv.account.server})`,
+    ].filter(Boolean);
+    if (!confirm('Send this order to MT4?\n\n' + lines.join('\n'))) return;
+    state.busy = true; render();
+    const say = (text, st) => { el('orderstatus').textContent = text; el('orderstatus').className = 'order-status ' + st; };
+    await sendToMt4({ action: 'open', symbol: state.symbol, type: state.type, lots: r.lots,
+      price: state.kind === 'market' ? 0 : state.entry, sl: state.sl, tp: state.tp || 0 }, 'Sending order', say);
+    state.busy = false; render();
+  };
   el('usenow').onclick = () => { state.entry = priceNow(); el('entry').value = fix(state.entry, spec()?.digits ?? 5); render(); };
   el('entry').oninput = e => { state.entry = numIn(e.target.value); render(); };
   el('sl').oninput = e => { state.sl = numIn(e.target.value); render(); };

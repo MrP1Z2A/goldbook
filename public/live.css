@@ -25,6 +25,9 @@
 .spark polyline.pos { stroke: var(--pos); }
 .spark polyline.neg { stroke: var(--neg); }
 .lcard-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12px; flex-wrap: wrap; }
+.lctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.lctl label { flex-direction: row; align-items: center; gap: 4px; margin: 0; }
+.lctl input.mini { width: 100px; padding: 4px 6px; font-size: 13px; }
 .lclosed { margin: 0; padding-left: 18px; }
 .lclosed li { margin: 4px 0; }
 @media (max-width: 560px) { .lcards { grid-template-columns: 1fr; } .lgrid { grid-template-columns: repeat(2, 1fr); } }

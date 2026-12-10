@@ -31,7 +31,7 @@ app.use((req, res, next) => {
   res.status(403).json({ error: 'Goldbook only answers on this computer.' });
 });
 
-// A web page you visit must not be able to read your journal or run paid reports by pointing a
+// A web page you visit must not be able to read your journal, place trades or run paid reports by pointing a
 // domain name at 127.0.0.1 (DNS rebinding): only accept requests addressed to this computer by name.
 const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 app.use((req, res, next) => {
@@ -81,10 +81,15 @@ app.post('/api/mt4/sync', requireKey, (req, res) => {
   res.json({ ok: true, ids });
 });
 
-// ---------- Live data from MT4 (for the position size calculator) ----------
-// The EA posts the account, your open trades, prices and each symbol's contract details every second.
+// ---------- Live data from MT4, and orders placed from Goldbook ----------
+// The EA posts the account, your open trades, prices and each symbol's contract details every second,
+// and picks up orders queued here in the reply. Orders live only in memory and expire quickly, so an
+// order clicked while MT4 is off can never fire later by surprise.
 let live = null;
 const nowS = () => Math.floor(Date.now() / 1000);
+const commands = new Map();      // id -> { id, action, ..., status: queued|sent|done|failed|expired }
+const ORDER_TTL = 15;            // seconds an order waits for MT4 before it expires
+const EXPIRED_MSG = 'MT4 did not pick the order up in time, so it was cancelled.';
 
 app.post('/api/mt4/live', requireKey, (req, res) => {
   const b = req.body || {};
@@ -95,12 +100,74 @@ app.post('/api/mt4/live', requireKey, (req, res) => {
     orders: Array.isArray(b.orders) ? b.orders.slice(0, 500) : [], // open trades, for the Live page
     brokerTime: Number(b.time) || null,
   };
+  // Reply: queued orders, one per line (id|action|symbol|type|lots|price|sl|tp|ticket). EAs older
+  // than 1.30 ignore the reply.
+  const lines = [];
+  for (const c of commands.values()) {
+    if (c.status !== 'queued') continue;
+    if (nowS() - c.createdAt > ORDER_TTL) { c.status = 'expired'; c.message = EXPIRED_MSG; continue; }
+    c.status = 'sent'; c.sentAt = nowS();
+    lines.push([c.id, c.action, c.symbol, c.type, c.lots, c.price, c.sl, c.tp, c.ticket].join('|'));
+  }
+  res.type('text/plain').send(lines.join('\n'));
+});
+
+app.post('/api/mt4/result', requireKey, (req, res) => {
+  const c = commands.get(String(req.body?.id || ''));
+  if (c && c.status === 'sent') {
+    c.status = req.body.ok ? 'done' : 'failed';
+    c.resultTicket = Number(req.body.ticket) || null;
+    c.message = String(req.body.message || '').slice(0, 500);
+    c.doneAt = nowS();
+  }
   res.json({ ok: true });
 });
 
 app.get('/api/mt4/live', (req, res) => {
   const connected = !!live && nowS() - live.at <= 15;
   res.json({ connected, ...(live || { account: null, symbols: [], orders: [] }), age: live ? nowS() - live.at : null });
+});
+
+const orderNum = v => (v === '' || v == null ? 0 : Number(v));
+app.post('/api/mt4/order', (req, res) => {
+  // Only the Goldbook page itself may place orders (blocks other sites posting here).
+  const origin = req.headers.origin;
+  if (origin && !LOCAL_HOST.test(origin.replace(/^https?:\/\//, ''))) return res.status(403).json({ error: 'Not allowed' });
+  if (!live || nowS() - live.at > 5) return res.status(409).json({ error: 'MT4 is not connected. Open MT4 with the GoldbookSync EA running.' });
+  if (!live.account.allowTrading) return res.status(409).json({ error: 'Placing orders is switched off. In MT4 open the GoldbookSync settings (Inputs) and set InpAllowTrading to true (needs GoldbookSync 1.30).' });
+
+  const b = req.body || {};
+  const action = String(b.action || '');
+  const c = { id: crypto.randomBytes(8).toString('hex'), action, symbol: '', type: 0, lots: 0, price: 0, sl: 0, tp: 0, ticket: 0 };
+  const bad = msg => res.status(400).json({ error: msg });
+  const [sl, tp, price, lots] = [orderNum(b.sl), orderNum(b.tp), orderNum(b.price), orderNum(b.lots)];
+  if (![sl, tp, price, lots].every(v => Number.isFinite(v) && v >= 0)) return bad('Prices and lots must be positive numbers');
+
+  if (action === 'open') {
+    const sym = live.symbols.find(s => s.name === b.symbol);
+    if (!sym) return bad('That symbol is not in MT4\'s Market Watch');
+    const type = Number(b.type);
+    if (![0, 1, 2, 3, 4, 5].includes(type)) return bad('Unknown order type');
+    if (!(lots >= sym.minLot && lots <= sym.maxLot)) return bad(`Lot size must be between ${sym.minLot} and ${sym.maxLot}`);
+    if (type >= 2 && !price) return bad('A pending order needs a price');
+    Object.assign(c, { symbol: sym.name, type, lots, price, sl, tp });
+  } else if (action === 'close' || action === 'modify') {
+    const o = live.orders.find(o => o.ticket === Number(b.ticket));
+    if (!o) return bad('That order is not open in MT4');
+    Object.assign(c, { symbol: o.symbol, type: o.type, ticket: o.ticket, lots: action === 'close' ? lots : 0, sl, tp });
+  } else return bad('Unknown action');
+
+  Object.assign(c, { status: 'queued', createdAt: nowS() });
+  commands.set(c.id, c);
+  for (const [id, old] of commands) if (nowS() - old.createdAt > 3600) commands.delete(id); // keep the map small
+  res.json({ id: c.id });
+});
+
+app.get('/api/mt4/order/:id', (req, res) => {
+  const c = commands.get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Unknown order' });
+  if (c.status === 'queued' && nowS() - c.createdAt > ORDER_TTL) { c.status = 'expired'; c.message = EXPIRED_MSG; }
+  res.json(c);
 });
 
 // The EA file, pre-filled with this server's address and key.
