@@ -239,6 +239,7 @@ const routes = [
   [/^#\/chart$/, chartView, 'chart'],
   [/^#\/calc$/, calcView, 'calc'],
   [/^#\/live$/, liveView, 'live'],
+  [/^#\/plans(?:\/(\w+))?$/, planView, 'plans'],
   [/^#\/report(?:\/(\w+))?$/, reportView, 'report'],
   [/^#\/settings$/, settingsView, 'settings'],
 ];

@@ -50,6 +50,17 @@ The **Report** page writes a **daily, weekly or monthly** review of your trading
 
 It needs an Anthropic API key: create one at console.anthropic.com and paste it under **Connect → Claude**. The key stays in the `data` folder on this computer (never shown again, not in backups). Writing a report sends that period's trades and notes to Anthropic and is billed to your key, usually a few cents.
 
+## Trading plan
+
+The **Plan** page holds your trading plans — as many as you like (one per setup or entry model). Each plan has:
+
+- **Plan type** — its name, e.g. *LQ Sweep Entry Model*
+- **Charting process**, **Entry criteria** and **Exit criteria** — numbered lists: **+ Add** a line (or press Enter at the end of one), drag ⠿ to reorder, ✕ to remove
+- **Entry models** — a setup screenshot and any number of entry example pictures: click the box, paste, or drop pictures in
+- **Trade management rules** and **Trading notes** — free text
+
+Everything saves as you type. Pictures are kept in the `data/images` folder with your trade pictures.
+
 ## More than one trading account
 
 Every trade remembers which MT4 account it came from. When you have more than one, an **account menu** appears at the top right: pick an account to see only its dashboard, stats, calendar, trades, profit target / loss limit and reports, or **All accounts** to combine them. Goldbook starts on the account MT4 is logged into. To connect a new account, just log into it in MT4 — the GoldbookSync EA follows whichever account MT4 is on.

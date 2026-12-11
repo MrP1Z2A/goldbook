@@ -1,0 +1,32 @@
+/* Plan page */
+.plan-layout { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: start; }
+.plan-side { position: sticky; top: 70px; }
+.plan-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.plan-list a { display: block; padding: 7px 10px; border-radius: 7px; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-list a:hover, .plan-list li.on a { background: var(--panel2); }
+.plan-list li.on a { color: var(--gold); font-weight: 600; }
+.plan-edit { max-width: 860px; }
+.plan-sec { margin-top: 22px; }
+.plan-sec h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.plan-sec-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.plan-sec-head h3 { margin: 0; }
+.plan-ico { color: var(--muted); font-size: 13px; width: 16px; text-align: center; }
+.plan-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plan-items li { display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+.plan-items li.dragging { opacity: .4; }
+.plan-items li.over { outline: 2px dashed var(--gold); outline-offset: 2px; }
+.plan-num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--panel2); color: var(--muted); border: 1px solid var(--border); }
+.plan-drag { flex: none; cursor: grab; color: var(--muted); user-select: none; }
+.plan-items input { flex: 1; }
+.plan-imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.plan-imgcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.plan-drop { min-height: 170px; border: 1px dashed var(--border); border-radius: 10px; background: var(--panel2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; cursor: pointer; }
+.plan-drop:hover, .plan-drop.over, .plan-drop:focus { border-color: var(--gold); outline: none; }
+.plan-ph { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 26px; color: var(--muted); }
+.plan-ph small { font-size: 12px; }
+.plan-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; width: 100%; }
+.plan-thumbs figure { position: relative; margin: 0; }
+.plan-thumbs img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 7px; display: block; cursor: zoom-in; }
+.plan-thumbs button { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.6); border-radius: 5px; color: #fff; }
+.plan-more { font-size: 11px; }
+@media (max-width: 760px) { .plan-layout, .plan-imgs { grid-template-columns: 1fr; } .plan-side { position: static; } }

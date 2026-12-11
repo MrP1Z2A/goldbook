@@ -297,6 +297,47 @@ app.get('/api/export', (req, res) => {
   res.attachment(`goldbook-backup-${new Date().toISOString().slice(0, 10)}.json`).json({ ...db.dump(), settings });
 });
 
+// ---------- trading plans ----------
+const planOut = p => ({ ...p, images: p.images.map(i => ({ ...i, src: db.imageSrc(i) })) });
+app.get('/api/plans', (req, res) => res.json(db.listPlans().map(planOut)));
+app.get('/api/plans/:id', (req, res) => {
+  const p = db.getPlan(req.params.id);
+  p ? res.json(planOut(p)) : res.status(404).json({ error: 'Plan not found' });
+});
+app.post('/api/plans', (req, res) => { const p = db.createPlan(req.body || {}); db.save(); res.json(planOut(p)); });
+app.put('/api/plans/:id', (req, res) => {
+  const p = db.updatePlan(req.params.id, req.body || {});
+  if (!p) return res.status(404).json({ error: 'Plan not found' });
+  db.save();
+  res.json({ ok: true, updatedAt: p.updatedAt });
+});
+app.delete('/api/plans/:id', (req, res) => {
+  if (!db.deletePlan(req.params.id)) return res.status(404).json({ error: 'Plan not found' });
+  db.save();
+  res.json({ ok: true });
+});
+// Pictures: slot 'setup' (one setup screenshot, replaced when you add another) or 'example' (any number).
+app.post('/api/plans/:id/images', (req, res, next) => {
+  try {
+    const p = db.getPlan(req.params.id);
+    if (!p) return res.status(404).json({ error: 'Plan not found' });
+    const slot = req.body.slot === 'setup' ? 'setup' : 'example';
+    if (p.images.filter(i => i.slot === 'example').length >= 30 && slot === 'example') return res.status(400).json({ error: 'At most 30 example pictures per plan' });
+    const img = { ...db.saveDataUrl(req.body.dataUrl, { kind: 'plan', caption: slot === 'setup' ? 'Setup' : 'Entry example' }), slot };
+    if (slot === 'setup') for (const old of p.images.filter(i => i.slot === 'setup')) db.deleteImage(p, old.id);
+    p.images.push(img);
+    p.updatedAt = Math.floor(Date.now() / 1000);
+    db.save();
+    res.json({ ...img, src: db.imageSrc(img) });
+  } catch (e) { next(e); }
+});
+app.delete('/api/plans/:id/images/:imageId', (req, res) => {
+  const p = db.getPlan(req.params.id);
+  if (!p || !db.deleteImage(p, req.params.imageId)) return res.status(404).json({ error: 'Not found' });
+  db.save();
+  res.json({ ok: true });
+});
+
 // ---------- trading accounts (for the account switcher) ----------
 app.get('/api/accounts', (req, res) => {
   const map = new Map();
