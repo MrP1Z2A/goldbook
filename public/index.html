@@ -10,9 +10,11 @@
   <link rel="stylesheet" href="live.css">
   <link rel="stylesheet" href="plan.css">
   <link rel="stylesheet" href="report.css">
+  <link rel="stylesheet" href="sessions.css">
   <script src="/vendor/lightweight-charts.js"></script>
 </head>
 <body>
+  <div class="topwrap">
   <header class="top">
     <a class="brand" href="#/"><span class="logo">G</span>Goldbook</a>
     <nav>
@@ -29,6 +31,8 @@
     <select id="acct" class="acct" hidden aria-label="Trading account"></select>
     <button class="btn tv-toggle" id="tvtoggle" hidden title="Show or hide your TradingView beside Goldbook">TradingView</button>
   </header>
+  <div id="sessions" class="sessions" aria-label="Trading sessions"></div>
+  </div>
   <div class="shell">
     <main id="view"></main>
     <div id="tvsplit" hidden title="Drag to resize"></div>
@@ -48,5 +52,6 @@
   <script src="plan.js"></script>
   <script src="report.js"></script>
   <script src="app.js"></script>
+  <script src="sessions.js"></script>
 </body>
 </html>

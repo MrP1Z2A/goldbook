@@ -27,7 +27,8 @@ small { font-size: 12px; }
 .right { text-align: right; } .r { text-align: right; }
 .pad { padding: 24px; }
 
-.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 24px; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.topwrap { position: sticky; top: 0; z-index: 10; }
+.top { display: flex; align-items: center; gap: 24px; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; color: var(--text); text-decoration: none; }
 .logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--gold); color: var(--gold-ink); font-weight: 800; }
 nav { display: flex; gap: 4px; overflow-x: auto; }
