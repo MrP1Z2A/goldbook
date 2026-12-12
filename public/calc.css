@@ -1,6 +1,8 @@
 /* Calculator page: position size */
 .calc-card { max-width: 760px; }
 .calc-card .row2, .calc-card .row3 { align-items: end; } /* boxes line up even when a label wraps */
+#convrow[hidden] { display: none; }
+.conv-note { padding-bottom: 18px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
 .seg button { font: inherit; font-weight: 600; padding: 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); cursor: pointer; }
 .seg button.buy.on { background: var(--pos); border-color: var(--pos); color: #fff; }

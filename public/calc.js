@@ -2,12 +2,16 @@
 /* Calculator page: position size for gold and currency pairs. Uses your broker's contract details
    from MT4 when the GoldbookSync EA is running. Helpers from app.js ($, $$, api, esc, onLeave, view, pref). */
 
-const FALLBACK_SYMBOLS = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD'];
+const FALLBACK_SYMBOLS = ['XAUUSD', 'GBPJPY', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD'];
+const symKey = name => String(name).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6); // "GBPJPY.m" -> "GBPJPY"
+// Yen crosses (GBPJPY, EURJPY…) make their profit in yen, so a USD account needs the USDJPY price to convert it.
+const needsUsdJpy = name => { const n = symKey(name); return n.length === 6 && n.slice(3) === 'JPY' && n.slice(0, 3) !== 'USD'; };
 
-// Contract details when MT4 isn't connected: standard sizes, USD account assumed. MT4's own values
-// (your broker's real contract size and tick value) replace these as soon as the EA reports.
-function fallbackSpec(name, price) {
-  const n = String(name).toUpperCase().replace(/[^A-Z]/g, '');
+// Contract details when MT4 isn't sending this symbol: standard sizes, USD account assumed. MT4's own
+// values (your broker's real contract size and tick value) replace these as soon as the EA reports it.
+// usdJpy: the USDJPY price, needed for yen crosses such as GBPJPY.
+function fallbackSpec(name, price, usdJpy) {
+  const n = symKey(name);
   const base = { name, minLot: 0.01, maxLot: 100, lotStep: 0.01, estimated: true };
   if (n.startsWith('XAU')) return { ...base, digits: 2, point: 0.01, tickSize: 0.01, tickValue: 1, contract: 100 };
   if (n.startsWith('XAG')) return { ...base, digits: 3, point: 0.001, tickSize: 0.001, tickValue: 5, contract: 5000 };
@@ -15,7 +19,9 @@ function fallbackSpec(name, price) {
   const jpy = q === 'JPY', tickSize = jpy ? 0.001 : 0.00001, digits = jpy ? 3 : 5;
   if (q === 'USD') return { ...base, digits, point: tickSize, tickSize, tickValue: 100000 * tickSize, contract: 100000 };
   if (b === 'USD' && price > 0) return { ...base, digits, point: tickSize, tickSize, tickValue: 100000 * tickSize / price, contract: 100000 };
-  return null; // crosses need MT4's conversion rate
+  // GBPJPY etc.: 1 lot = 100,000 GBP; one 0.001 tick = 100 yen = 100 / USDJPY dollars.
+  if (jpy && usdJpy > 0) return { ...base, digits, point: tickSize, tickSize, tickValue: 100000 * tickSize / usdJpy, contract: 100000 };
+  return null; // other crosses need MT4's conversion rate
 }
 
 const isMetal = name => /^(XAU|XAG|GOLD|SILVER)/i.test(name);
@@ -26,8 +32,8 @@ const money = (v, cur) => (v == null || !Number.isFinite(v) ? '—' : Math.abs(v
 // The calculation itself. Returns everything the page shows.
 function sizePosition({ spec, side, entry, sl, tp, riskMoney, balance }) {
   const out = { problems: [] };
-  if (!spec) { out.problems.push('Connect MT4 to size this symbol (it needs your broker\'s conversion rate).'); return out; }
   if (!(entry > 0)) { out.problems.push('Enter the entry price.'); return out; }
+  if (!spec) { out.problems.push('Enter the USDJPY price above, or add this symbol to MT4\'s Market Watch, so the yen value can be converted.'); return out; }
   if (!(sl > 0)) { out.problems.push('Enter the stop loss price.'); return out; }
   const dir = side === 'buy' ? 1 : -1;
   if ((entry - sl) * dir <= 0) { out.problems.push(`For a ${side}, the stop loss must be ${side === 'buy' ? 'below' : 'above'} the entry.`); return out; }
@@ -96,16 +102,25 @@ async function calcView() {
     symbol: pref('gb-calc-symbol') || '', side: pref('gb-calc-side') || 'buy', kind: 'market', busy: false,
     riskPct: Number(pref('gb-calc-riskpct')) || 1, riskMoney: null, lastEdited: 'pct',
     entry: null, sl: null, tp: null, manualBalance: Number(pref('gb-calc-balance')) || null,
+    usdJpy: Number(pref('gb-calc-usdjpy')) || null,
   };
 
-  const symbols = () => (lv.connected && lv.symbols.length ? lv.symbols : FALLBACK_SYMBOLS.map(name => ({ name })));
+  // MT4's Market Watch symbols first, then the standard list for anything MT4 isn't sending (e.g. GBPJPY).
+  const symbols = () => {
+    const liveList = lv.connected ? lv.symbols : [];
+    const have = new Set(liveList.map(s => symKey(s.name)));
+    return [...liveList, ...FALLBACK_SYMBOLS.filter(n => !have.has(n)).map(name => ({ name }))];
+  };
+  // USDJPY price from MT4 when it's in Market Watch, else the one you typed.
+  const liveUsdJpy = () => { const s = lv.connected && lv.symbols.find(x => symKey(x.name) === 'USDJPY'); return s ? (s.bid + s.ask) / 2 : null; };
+  const usdJpy = () => liveUsdJpy() || state.usdJpy;
   const pickDefault = () => {
     const names = symbols().map(s => s.name);
     if (!names.includes(state.symbol)) state.symbol = names.find(n => /XAU|GOLD/i.test(n)) || names[0];
   };
   pickDefault();
   const liveSym = () => (lv.connected ? lv.symbols.find(s => s.name === state.symbol) : null);
-  const spec = () => liveSym() || fallbackSpec(state.symbol, state.entry);
+  const spec = () => liveSym() || fallbackSpec(state.symbol, state.entry, usdJpy());
   const balance = () => (lv.connected ? lv.account.balance : state.manualBalance);
   const currency = () => (lv.connected ? lv.account.currency : 'USD');
   const priceNow = () => { const s = liveSym(); return s ? (state.side === 'buy' ? s.ask : s.bid) : null; };
@@ -126,6 +141,10 @@ async function calcView() {
         <label>Take profit price <small class="muted">optional</small><input id="tp" type="number" step="any" inputmode="decimal"></label>
       </div>
       <p class="small"><button class="btn sm" id="usenow" hidden>Use price now</button></p>
+      <div class="row2" id="convrow" hidden>
+        <label>USDJPY price <small class="muted">to turn yen into USD</small><input id="usdjpy" type="number" step="any" min="0" inputmode="decimal" placeholder="e.g. 155.20"></label>
+        <span class="muted small conv-note" id="convnote"></span>
+      </div>
       <div class="row2">
         <label>Risk %<input id="riskpct" type="number" step="any" min="0" inputmode="decimal"></label>
         <label>Risk amount <span id="cur1"></span><input id="riskmoney" type="number" step="any" min="0" inputmode="decimal"></label>
@@ -158,6 +177,14 @@ async function calcView() {
     el('balance').readOnly = !!lv.connected;
     if (document.activeElement !== el('balance')) el('balance').value = bal ?? '';
     el('usenow').hidden = !priceNow() || marketLive;
+    // Yen cross that MT4 isn't sending: ask for (or show) the USDJPY price used to convert.
+    const conv = !liveSym() && needsUsdJpy(state.symbol);
+    el('convrow').hidden = !conv;
+    if (conv) {
+      el('usdjpy').readOnly = !!liveUsdJpy();
+      if (document.activeElement !== el('usdjpy')) el('usdjpy').value = usdJpy() ? +usdJpy().toFixed(3) : '';
+      el('convnote').textContent = liveUsdJpy() ? 'From MT4.' : `Type today's USDJPY price. Profit on ${symKey(state.symbol)} is in yen; this turns it into USD.`;
+    }
     // keep % and amount in step with each other and the balance
     if (state.lastEdited === 'pct') state.riskMoney = bal > 0 && state.riskPct != null ? Math.round(bal * state.riskPct) / 100 : state.riskMoney;
     else if (bal > 0 && state.riskMoney != null) state.riskPct = (state.riskMoney / bal) * 100;
@@ -220,6 +247,7 @@ async function calcView() {
       price: state.kind === 'market' ? 0 : state.entry, sl: state.sl, tp: state.tp || 0 }, 'Sending order', say);
     state.busy = false; render();
   };
+  el('usdjpy').oninput = e => { state.usdJpy = numIn(e.target.value); pref('gb-calc-usdjpy', e.target.value); render(); };
   el('usenow').onclick = () => { state.entry = priceNow(); el('entry').value = fix(state.entry, spec()?.digits ?? 5); render(); };
   el('entry').oninput = e => { state.entry = numIn(e.target.value); render(); };
   el('sl').oninput = e => { state.sl = numIn(e.target.value); render(); };

@@ -83,8 +83,8 @@ function renderSessions() {
   const clock = (t, tz) => { const p = zoneParts(t, tz); return [p.h, p.mi, p.s].map(v => String(v).padStart(2, '0')).join(':'); };
   bar.innerHTML = `
     <div class="ses-clock"><span>UTC <b>${clock(now, 'UTC')}</b></span><span>SGT <b>${clock(now, SGT)}</b> <small>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][sgt.wd]}</small></span></div>
-    ${weekend ? `<div class="ses-note">Weekend — forex reopens in <b>${span(marketReopen(now) - now)}</b> (${hhmm(marketReopen(now), SGT)} SGT)</div>`
-      : open.includes('London') && open.includes('New York') ? '<div class="ses-note hot">London–New York overlap</div>' : ''}
+    ${weekend ? `<div class="ses-note"><span>Weekend — forex reopens in <b>${span(marketReopen(now) - now)}</b> (${hhmm(marketReopen(now), SGT)} SGT)</span></div>`
+      : open.includes('London') && open.includes('New York') ? '<div class="ses-note hot"><span>London–New York overlap</span></div>' : ''}
     ${states.map(({ s, st }) => `
       <div class="ses ${st.isOpen ? 'open' : ''}" title="${s.name}: ${String(s.open).padStart(2, '0')}:00–${s.close}:00 local time">
         <div class="ses-top"><b>${s.name}</b><span class="ses-state">${st.isOpen ? '● Open · ' + span(st.left) + ' left' : 'Opens in ' + span(st.until)}</span></div>

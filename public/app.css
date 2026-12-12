@@ -23,6 +23,7 @@ code, kbd { background: var(--panel2); border: 1px solid var(--border); border-r
 hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 small { font-size: 12px; }
 .muted { color: var(--muted); }
+[hidden] { display: none !important; } /* a hidden button or row stays hidden even when its class sets display */
 .pos { color: var(--pos); } .neg { color: var(--neg); }
 .right { text-align: right; } .r { text-align: right; }
 .pad { padding: 24px; }
