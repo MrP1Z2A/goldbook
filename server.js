@@ -128,6 +128,33 @@ app.get('/api/mt4/live', (req, res) => {
   res.json({ connected, ...(live || { account: null, symbols: [], orders: [] }), age: live ? nowS() - live.at : null });
 });
 
+// ---------- max trades per day ----------
+// Trades opened today (broker's day, the same clock as MT4) on the account MT4 is logged into:
+// journal trades + what MT4 has open now (including pending orders) + orders Goldbook just sent,
+// each ticket counted once.
+function tradesToday() {
+  const s = db.settings();
+  const off = s.brokerGmtOffset ?? 0;
+  const liveOk = live && nowS() - live.at <= 15;
+  const brokerNow = liveOk && live.brokerTime ? live.brokerTime : nowS() + off;
+  const dayStart = Math.floor(brokerNow / 86400) * 86400;
+  const account = liveOk && live.account?.number ? String(live.account.number) : s.lastMt4Sync?.account != null ? String(s.lastMt4Sync.account) : null;
+  const seen = new Set();
+  for (const t of db.dump().trades) {
+    if (t.openTime >= dayStart && (account == null || String(t.account ?? '') === account)) seen.add(t.ticket ? 'T' + t.ticket : 'J' + t.id);
+  }
+  if (liveOk) for (const o of live.orders) if (o.openTime >= dayStart) seen.add('T' + o.ticket);
+  for (const c of commands.values()) {
+    if (c.action !== 'open' || nowS() - c.createdAt > 120) continue;
+    if (c.status === 'queued' || c.status === 'sent') seen.add('C' + c.id);
+    if (c.status === 'done' && c.resultTicket) seen.add('T' + c.resultTicket);
+  }
+  const max = s.goals?.maxTrades || null;
+  return { max, used: seen.size, remaining: max ? Math.max(0, max - seen.size) : null, reached: !!max && seen.size >= max,
+    account, resetsAt: dayStart + 86400 - off }; // resetsAt: real time (unix seconds) when the broker's day ends
+}
+app.get('/api/limits', (req, res) => res.json(tradesToday()));
+
 const orderNum = v => (v === '' || v == null ? 0 : Number(v));
 app.post('/api/mt4/order', (req, res) => {
   // Only the Goldbook page itself may place orders (blocks other sites posting here).
@@ -144,6 +171,8 @@ app.post('/api/mt4/order', (req, res) => {
   if (![sl, tp, price, lots].every(v => Number.isFinite(v) && v >= 0)) return bad('Prices and lots must be positive numbers');
 
   if (action === 'open') {
+    const lim = tradesToday();
+    if (lim.reached) return res.status(409).json({ error: `Max trades per day reached (${lim.used} of ${lim.max}). No new trades until the broker's day ends. Closing trades and changing SL/TP still work.`, limit: lim });
     const sym = live.symbols.find(s => s.name === b.symbol);
     if (!sym) return bad('That symbol is not in MT4\'s Market Watch');
     const type = Number(b.type);
@@ -274,6 +303,9 @@ app.put('/api/settings', (req, res) => {
       const v = Math.abs(Number(req.body.goals[p + k]));
       if (Number.isFinite(v) && v > 0) s.goals[p + k] = Math.round(v * 100) / 100;
     }
+    // Max trades per day: a whole number; blank or 0 turns it off.
+    const mt = Math.floor(Number(req.body.goals.maxTrades));
+    if (Number.isFinite(mt) && mt > 0) s.goals.maxTrades = Math.min(mt, 1000);
   }
   if (['wins', 'all', 'off'].includes(req.body.autoChartMode)) {
     s.autoChart = { ...s.autoChart, mode: req.body.autoChartMode };

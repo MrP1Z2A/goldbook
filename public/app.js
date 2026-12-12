@@ -344,10 +344,12 @@ async function dashboard() {
   goals = st.goals || {};
   const periods = goalPeriods(closed, st);
   const hit = periods.filter(p => p.limit && p.net <= -p.limit);
+  const lim = await api('/limits').catch(() => null);
   view.innerHTML = `
     <div class="page-head"><h1>Dashboard</h1><a class="btn" href="#/trades">All trades →</a></div>
     ${hit.length ? `<div class="alert-stop"><b>Loss limit reached</b> — ${hit.map(p => `${p.name.toLowerCase()} ${fmtMoney(p.net)} (limit −${p.limit})`).join(', ')}. Stop trading for the ${hit[0].unit}.</div>` : ''}
-    <section class="card" id="goals">${goalsCard(periods)}</section>
+    ${lim?.reached ? `<div class="alert-stop"><b>Max trades reached</b> — ${lim.used} of ${lim.max} trades today. Goldbook won't send new orders until the next day.</div>` : ''}
+    <section class="card" id="goals">${goalsCard(periods, lim)}</section>
     <section class="kpis">
       ${kpi('Net P/L', fmtMoney(s.net), cls(s.net))}${kpi('Closed trades', `${s.count} <small>${s.wins}W / ${s.losses}L</small>`)}
       ${kpi('Win rate', pct(s.winRate))}${kpi('Profit factor', s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2))}
@@ -401,17 +403,33 @@ function goalBar(p) {
     <div class="goal-status">${status}</div></div>`;
 }
 
-function goalsCard(periods) {
-  const any = periods.some(p => p.target || p.limit);
+// Max trades per day: today's count against your limit (counted by the server for the account MT4 is on).
+function tradesTodayCard(lim) {
+  if (!lim?.max) return '';
+  const resets = new Date(lim.resetsAt * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Singapore' });
+  const pctUsed = Math.min(100, (lim.used / lim.max) * 100);
+  return `<div class="goal ${lim.reached ? 'stop' : ''}">
+    <div class="goal-top"><b>Trades today</b><span class="${lim.reached ? 'neg' : ''}">${lim.used} / ${lim.max}</span></div>
+    <div class="goal-bar"><i class="${lim.reached ? 'neg' : 'pos'}" style="left:0;width:${pctUsed}%"></i></div>
+    <div class="goal-ends muted"><span>${lim.account ? '#' + esc(lim.account) : ''}</span><span>new day ${resets} SGT</span></div>
+    <div class="goal-status">${lim.reached ? 'Max trades reached — no new trades today' : `${lim.remaining} trade${lim.remaining === 1 ? '' : 's'} left today`}</div></div>`;
+}
+
+function goalsCard(periods, lim) {
+  const any = periods.some(p => p.target || p.limit) || !!lim?.max;
   const n = (name, label) => `<label><input name="${name}" aria-label="${label}" type="number" min="0" step="any" value="${goals[name] ?? ''}" placeholder="off"></label>`;
-  return `<div class="card-head"><h2>Profit target & loss limit</h2><button class="btn sm" id="editgoals">${any ? 'Edit' : 'Set them'}</button></div>
-    ${any ? `<div class="goals">${periods.filter(p => p.target || p.limit).map(goalBar).join('')}</div>`
-      : '<p class="muted">Set how much you want to make and the most you\'re willing to lose per day, week or month. Goldbook tracks your closed trades against them and warns you when you hit the loss limit.</p>'}
+  return `<div class="card-head"><h2>Daily rules</h2><button class="btn sm" id="editgoals">${any ? 'Edit' : 'Set them'}</button></div>
+    ${any ? `<div class="goals">${tradesTodayCard(lim)}${periods.filter(p => p.target || p.limit).map(goalBar).join('')}</div>`
+      : '<p class="muted">Set how much you want to make, the most you\'re willing to lose per day, week or month, and how many trades you allow yourself per day. Goldbook tracks them and stops new orders once you hit the trade limit.</p>'}
     <form id="goalform" hidden>
       <p class="muted">Amounts in your account currency. Leave a box empty to turn it off.</p>
       <div class="goal-grid">
         <span></span><b>Profit target</b><b>Loss limit</b>
         ${PERIODS.map(([k, name]) => `<b>${name.replace('This ', '').replace('Today', 'Day').replace(/^./, c => c.toUpperCase())}</b>${n(k + 'Target', `${k} profit target`)}${n(k + 'Limit', `${k} loss limit`)}`).join('')}
+      </div>
+      <div class="goal-grid goal-grid-2">
+        <b>Max trades per day</b><label><input name="maxTrades" aria-label="Max trades per day" type="number" min="0" step="1" value="${goals.maxTrades ?? ''}" placeholder="off"></label>
+        <small class="muted">After this many trades in a day, Goldbook won't send new orders until the next day.</small>
       </div>
       <button class="btn primary">Save</button> <button type="button" class="btn" id="cancelgoals">Cancel</button>
     </form>`;

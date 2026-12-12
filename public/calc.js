@@ -98,6 +98,7 @@ async function sendToMt4(body, verb, say) {
 
 async function calcView() {
   let lv = await api('/mt4/live');
+  let lim = await api('/limits').catch(() => null); // max trades per day
   const state = {
     symbol: pref('gb-calc-symbol') || '', side: pref('gb-calc-side') || 'buy', kind: 'market', busy: false,
     riskPct: Number(pref('gb-calc-riskpct')) || 1, riskMoney: null, lastEdited: 'pct',
@@ -214,12 +215,15 @@ async function calcView() {
     state.result = r;
     const type = { market: 0, limit: 2, stop: 4 }[state.kind] + (state.side === 'sell' ? 1 : 0);
     state.type = type;
-    const blocked = tradingBlocked(lv) || (!liveSym() ? 'This symbol is not in MT4\'s Market Watch.' : '');
+    const limitMsg = lim?.reached ? `Max trades per day reached (${lim.used} of ${lim.max}). No new trades until the next day.` : '';
+    const blocked = limitMsg || tradingBlocked(lv) || (!liveSym() ? 'This symbol is not in MT4\'s Market Watch.' : '');
     const send = el('send');
     send.className = `btn big-btn ${state.side}`;
     send.textContent = `${ORDER_TYPES[type]} ${r.lots ? r.lots.toFixed(2) : '—'} ${state.symbol}${state.kind === 'market' ? ' at market' : state.entry ? ' at ' + fix(state.entry, d) : ''}`;
     send.disabled = !!blocked || !r.lots || r.problems.length > 0 || state.busy;
-    el('sendnote').innerHTML = esc(blocked || 'You\'ll be asked to confirm. The order goes to MT4 straight away.');
+    el('sendnote').innerHTML = esc(blocked || 'You\'ll be asked to confirm. The order goes to MT4 straight away.')
+      + (lim?.max && !lim.reached ? ` <b>${lim.used} of ${lim.max} trades used today.</b>` : '');
+    el('sendnote').classList.toggle('warn', !!limitMsg);
 
     const a = lv.account;
     el('mt4state').className = 'status' + (lv.connected ? ' ok' : '');
@@ -259,7 +263,7 @@ async function calcView() {
 
   // Your broker's contract details, price and balance from MT4, refreshed every few seconds.
   const timer = setInterval(async () => {
-    try { lv = await api('/mt4/live'); fillSymbols(); pickDefault(); render(); } catch { /* server restarting */ }
+    try { [lv, lim] = await Promise.all([api('/mt4/live'), api('/limits').catch(() => lim)]); fillSymbols(); pickDefault(); render(); } catch { /* server restarting */ }
   }, 3000);
   onLeave(() => clearInterval(timer));
 }

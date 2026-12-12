@@ -82,6 +82,8 @@ To switch it on: in MT4, right-click the chart → **Expert Advisors → Propert
 
 Safety: orders are accepted only from the Goldbook page on this computer, only while MT4 is connected, and are cancelled if MT4 doesn't pick them up within 15 seconds, so nothing fires later by surprise. The calculator won't let you send an order that needs more margin than you have free. Try it on a demo account first.
 
+**Max trades per day** — set it on the Dashboard under **Daily rules → Edit**. Goldbook counts the trades opened today (broker's day, the same clock as MT4) on the account MT4 is logged into, including open, closed and pending ones. Once you reach the limit it refuses new orders from Goldbook until the next day (shown in SGT); closing trades and changing SL/TP still work. It can't stop orders you place directly in MT4's own windows.
+
 ## Position size calculator
 
 The **Calculator** page works out the lot size for gold and currency pairs. Pick the symbol and Buy or Sell, then enter the **entry price**, **stop loss price**, optional take profit, and your risk as **%** of your balance or as an **amount** (each fills in the other).

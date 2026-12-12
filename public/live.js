@@ -28,6 +28,7 @@ async function liveView() {
     <div class="page-head"><h1>Live trades</h1><span id="livestate" class="status"></span></div>
     <section class="kpis" id="liveacct"></section>
     <p class="muted small" id="livenote" hidden></p>
+    <div class="alert-stop" id="livelimit" hidden></div>
     <section id="livepos"></section>
     <section class="card" id="livepending" hidden></section>
     <section class="card" id="liveclosed" hidden></section>
@@ -109,6 +110,8 @@ async function liveView() {
     canTrade = !tradingBlocked(lv);
     el('livenote').hidden = !lv.connected || canTrade;
     el('livenote').textContent = lv.connected && !canTrade ? 'To close trades or change SL/TP from here: ' + tradingBlocked(lv) : '';
+    el('livelimit').hidden = !lim?.reached;
+    if (lim?.reached) el('livelimit').innerHTML = `<b>Max trades reached</b> — ${lim.used} of ${lim.max} trades today. No new trades until the next day; you can still close trades and change SL/TP.`;
     // Don't redraw the cards while you're typing a new SL/TP or an order is on its way.
     const typing = el('livepos').contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
     if (!typing && !busy) {
@@ -164,7 +167,9 @@ async function liveView() {
     });
   }
 
+  let lim = null, limAt = 0; // max trades per day, checked every 5 s
   async function update() {
+    if (Date.now() - limAt > 5000) { limAt = Date.now(); lim = await api('/limits').catch(() => lim); }
     lv = await api('/mt4/live');
     if (!lv.connected) return render();
     const now = new Set(lv.orders.filter(o => o.type <= 1).map(o => o.ticket));
