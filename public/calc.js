@@ -99,6 +99,7 @@ async function sendToMt4(body, verb, say) {
 async function calcView() {
   let lv = await api('/mt4/live');
   let lim = await api('/limits').catch(() => null); // max trades per day
+  const mind = await api('/mind').then(m => m.settings).catch(() => null); // pre-trade meditation length
   const state = {
     symbol: pref('gb-calc-symbol') || '', side: pref('gb-calc-side') || 'buy', kind: 'market', busy: false,
     riskPct: Number(pref('gb-calc-riskpct')) || 1, riskMoney: null, lastEdited: 'pct',
@@ -155,6 +156,7 @@ async function calcView() {
         <button class="btn big-btn" id="send" disabled></button>
         <p class="muted small" id="sendnote"></p>
         <p class="order-status" id="orderstatus" role="status"></p>
+        ${mind?.before ? `<p class="small"><a href="#/mind?moment=before&min=${mind.before}&start=1">🧘 Meditate ${mind.before} min before this trade</a></p>` : ''}
       </div>
     </section>`;
 

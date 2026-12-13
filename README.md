@@ -61,6 +61,18 @@ The **Plan** page holds your trading plans — as many as you like (one per setu
 
 Everything saves as you type. Pictures are kept in the `data/images` folder with your trade pictures.
 
+## Mind — your mental toolkit
+
+The **Mind** page helps you get into the right state before you trade and reset after:
+
+- **Meditate** — choose *Before a trade*, *After a trade* or *Anytime*, how long (1–20 minutes or your own), and a breathing pattern (box 4-4-4-4, calm in 4 / out 6, 4-7-8, or a silent timer). A circle grows and shrinks with your breath, a soft chime marks the end, and you can rate how you feel before and after.
+- **60-second reset** — one tap for a minute of slow breathing when emotions run hot.
+- **Pre-trade check-in** — rate calm, focus and energy and tick five honesty checks; it tells you whether you're in a good state to trade or should meditate first.
+- **After the trade** — result, how you feel and what you learned.
+- **Your practice** — minutes this week, day streak, and how often you meditated before and after trades, plus a history you can delete from.
+
+Set how long you want to meditate before and after a trade under **Reminders**. The Calculator then shows "🧘 Meditate 3 min before this trade", and when a trade closes the Live page offers "Reset: meditate 2 min" — each starts the timer in one click.
+
 ## More than one trading account
 
 Every trade remembers which MT4 account it came from. When you have more than one, an **account menu** appears at the top right: pick an account to see only its dashboard, stats, calendar, trades, profit target / loss limit and reports, or **All accounts** to combine them. Goldbook starts on the account MT4 is logged into. To connect a new account, just log into it in MT4 — the GoldbookSync EA follows whichever account MT4 is on.

@@ -16,6 +16,7 @@ function sparkline(points, up) {
 async function liveView() {
   const st = await getSettings();
   let journal = await api('/trades'); // to link live trades to their journal page
+  const mind = await api('/mind').then(m => m.settings).catch(() => null); // after-trade meditation length
   let journalAt = Date.now();
   let lv = await api('/mt4/live');
   let known = null; // tickets seen on the previous update, to notice closed trades
@@ -131,7 +132,7 @@ async function liveView() {
     }
 
     el('liveclosed').hidden = !closedNow.length;
-    if (closedNow.length) el('liveclosed').innerHTML = `<h2>Closed while you watched</h2><ul class="lclosed">${closedNow.map(c => `<li><b>${esc(c.symbol)}</b> ${c.type ? 'SELL' : 'BUY'} ${c.lots.toFixed(2)} · #${c.ticket} · last seen <span class="${cls(c.net)}">${fmtMoney(c.net)}</span>${c.jid ? ` · <a href="#/trade/${c.jid}">open in journal</a>` : Date.now() - c.seenAt < 60000 ? ' · <span class="muted">saving to the journal…</span>' : ' · <span class="muted">not in the journal yet — the EA adds it on its next sync</span>'}</li>`).join('')}</ul>`;
+    if (closedNow.length) el('liveclosed').innerHTML = `<div class="card-head"><h2>Closed while you watched</h2>${mind?.after ? `<a class="btn sm" href="#/mind?moment=after&min=${mind.after}&start=1">🧘 Reset: meditate ${mind.after} min</a>` : ''}</div><ul class="lclosed">${closedNow.map(c => `<li><b>${esc(c.symbol)}</b> ${c.type ? 'SELL' : 'BUY'} ${c.lots.toFixed(2)} · #${c.ticket} · last seen <span class="${cls(c.net)}">${fmtMoney(c.net)}</span>${c.jid ? ` · <a href="#/trade/${c.jid}">open in journal</a>` : Date.now() - c.seenAt < 60000 ? ' · <span class="muted">saving to the journal…</span>' : ' · <span class="muted">not in the journal yet — the EA adds it on its next sync</span>'}</li>`).join('')}</ul>`;
 
     el('livehelp').hidden = lv.connected;
     if (!lv.connected) el('livehelp').innerHTML = connectHelp(st);

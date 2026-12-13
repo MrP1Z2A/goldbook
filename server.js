@@ -329,6 +329,18 @@ app.get('/api/export', (req, res) => {
   res.attachment(`goldbook-backup-${new Date().toISOString().slice(0, 10)}.json`).json({ ...db.dump(), settings });
 });
 
+// ---------- Mind page (meditation, check-ins, reflections) ----------
+app.get('/api/mind', (req, res) => res.json({ settings: db.mindSettings(), log: db.mindLog().slice(0, 500) }));
+app.put('/api/mind/settings', (req, res) => { const s = db.updateMindSettings(req.body || {}); db.save(); res.json(s); });
+app.post('/api/mind/log', (req, res, next) => {
+  try { const e = db.addMindEntry(req.body || {}); db.save(); res.json(e); } catch (err) { next(err); }
+});
+app.delete('/api/mind/log/:id', (req, res) => {
+  if (!db.deleteMindEntry(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  db.save();
+  res.json({ ok: true });
+});
+
 // ---------- trading plans ----------
 const planOut = p => ({ ...p, images: p.images.map(i => ({ ...i, src: db.imageSrc(i) })) });
 app.get('/api/plans', (req, res) => res.json(db.listPlans().map(planOut)));
