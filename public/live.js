@@ -104,7 +104,7 @@ async function liveView() {
     const floating = positions.reduce((s, o) => s + o.profit + (o.swap || 0) + (o.commission || 0), 0);
 
     el('livestate').className = 'status' + (lv.connected ? ' ok' : '');
-    el('livestate').textContent = lv.connected ? `Live from MT4 #${a.number} · updated ${lv.age ?? 0}s ago` : (lv.age != null ? `MT4 stopped sending ${lv.age}s ago` : 'MT4 not connected');
+    el('livestate').textContent = lv.connected ? `Live from ${mtName(lv)} #${a.number} · updated ${lv.age ?? 0}s ago` : (lv.age != null ? `MetaTrader stopped sending ${lv.age}s ago` : 'MetaTrader not connected');
     el('liveacct').innerHTML = lv.connected ? `
       ${kpi('Floating P/L', fmtMoney(floating), cls(floating))}${kpi('Equity', money(a.equity, a.currency))}
       ${kpi('Balance', money(a.balance, a.currency))}${kpi('Free margin', money(a.freeMargin, a.currency))}` : '';
@@ -120,7 +120,7 @@ async function liveView() {
     if (!typing && !busy) {
       el('livepos').innerHTML = !lv.connected ? ''
         : positions.length ? `<div class="lcards">${positions.map(card).join('')}</div>`
-        : '<div class="card"><p class="muted">No open trades right now. When you open one in MT4 it appears here within a second.</p></div>';
+        : '<div class="card"><p class="muted">No open trades right now. When you open one in MetaTrader it appears here within a second.</p></div>';
       bindTradeButtons();
     }
 

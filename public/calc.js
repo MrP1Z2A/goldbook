@@ -64,21 +64,23 @@ function sizePosition({ spec, side, entry, sl, tp, riskMoney, balance }) {
   return out;
 }
 
-// ---------- orders to MT4 (used by the Calculator and Live pages) ----------
+// ---------- orders to MetaTrader (used by the Calculator and Live pages) ----------
+// 'MT4' or 'MT5' for the platform that's sending, 'MetaTrader' when none is.
+const mtName = lv => (lv?.connected ? (lv.platform === 'mt5' ? 'MT5' : 'MT4') : 'MetaTrader');
 const ORDER_TYPES = { 0: 'Buy', 1: 'Sell', 2: 'Buy limit', 3: 'Sell limit', 4: 'Buy stop', 5: 'Sell stop' };
 
 // Why orders can't be sent right now, or '' if they can.
 function tradingBlocked(lv) {
-  if (!lv?.connected) return 'Start MT4 with the GoldbookSync EA to place orders from here.';
-  if (lv.account.allowTrading === undefined) return 'Placing orders needs GoldbookSync 1.30: download it from Connect and replace the old one in MT4.';
-  if (!lv.account.allowTrading) return 'Placing orders is switched off. In MT4, open the GoldbookSync settings → Inputs and set InpAllowTrading to true.';
-  if (!lv.account.tradeAllowed) return 'MT4 is blocking trades: switch AutoTrading on and tick "Allow live trading" in the GoldbookSync settings.';
+  if (!lv?.connected) return 'Start MT4 or MT5 with the GoldbookSync EA to place orders from here.';
+  if (lv.account.allowTrading === undefined) return `Placing orders needs GoldbookSync 1.30 or later: download it from Connect and replace the old one in ${mtName(lv)}.`;
+  if (!lv.account.allowTrading) return `Placing orders is switched off. In ${mtName(lv)}, open the GoldbookSync settings → Inputs and set InpAllowTrading to true.`;
+  if (!lv.account.tradeAllowed) return lv.platform === 'mt5' ? 'MT5 is blocking trades: switch the Algo Trading button on and tick "Allow Algo Trading" in the GoldbookSync settings.' : 'MT4 is blocking trades: switch AutoTrading on and tick "Allow live trading" in the GoldbookSync settings.';
   return '';
 }
 
 // Sends an order to MT4 and waits for MT4's answer. `say(text, state)` shows progress (state: '', 'ok', 'bad').
 async function sendToMt4(body, verb, say) {
-  say(`${verb}… waiting for MT4`, '');
+  say(`${verb}… waiting for MetaTrader`, '');
   try {
     const { id } = await api('/mt4/order', { body });
     for (let i = 0; i < 40; i++) {
@@ -87,11 +89,11 @@ async function sendToMt4(body, verb, say) {
       if (['done', 'failed', 'expired'].includes(c.status)) {
         const ok = c.status === 'done';
         say(ok ? `Done${c.resultTicket ? ' — ticket #' + c.resultTicket : ''}.${c.message ? ' ' + c.message : ''}` : `Not done: ${c.message || c.status}`, ok ? 'ok' : 'bad');
-        toast(ok ? 'MT4: done' : 'MT4: ' + (c.message || c.status), !ok);
+        toast(ok ? 'MetaTrader: done' : 'MetaTrader: ' + (c.message || c.status), !ok);
         return ok;
       }
     }
-    say('No answer from MT4 yet. Check MT4\'s Trade tab before trying again, so you don\'t do it twice.', 'bad');
+    say('No answer from MetaTrader yet. Check its Trade tab before trying again, so you don\'t do it twice.', 'bad');
   } catch (e) { say(e.message, 'bad'); toast(e.message, true); }
   return false;
 }
@@ -188,7 +190,7 @@ async function calcView() {
     if (conv) {
       el('usdjpy').readOnly = !!liveUsdJpy();
       if (document.activeElement !== el('usdjpy')) el('usdjpy').value = usdJpy() ? +usdJpy().toFixed(3) : '';
-      el('convnote').textContent = liveUsdJpy() ? 'From MT4.' : `Type today's USDJPY price. Profit on ${symKey(state.symbol)} is in yen; this turns it into USD.`;
+      el('convnote').textContent = liveUsdJpy() ? `From ${mtName(lv)}.` : `Type today's USDJPY price. Profit on ${symKey(state.symbol)} is in yen; this turns it into USD.`;
     }
     // keep % and amount in step with each other and the balance
     if (state.lastEdited === 'pct') state.riskMoney = bal > 0 && state.riskPct != null ? Math.round(bal * state.riskPct) / 100 : state.riskMoney;
@@ -196,7 +198,7 @@ async function calcView() {
     if (document.activeElement !== el('riskpct')) el('riskpct').value = state.riskPct != null ? +state.riskPct.toFixed(2) : '';
     if (document.activeElement !== el('riskmoney')) el('riskmoney').value = state.riskMoney != null ? +state.riskMoney.toFixed(2) : '';
 
-    el('specnote').textContent = !s ? '' : s.estimated ? 'standard contract sizes — start MT4 with the GoldbookSync EA for your broker\'s exact values'
+    el('specnote').textContent = !s ? '' : s.estimated ? 'standard contract sizes — start MT4 or MT5 with the GoldbookSync EA for your broker\'s exact values'
       : `${s.name}: 1 lot = ${s.contract.toLocaleString()} · ${money(s.tickValue / s.tickSize * s.point, cur)} per point per lot`;
 
     const r = sizePosition({ spec: s, side: state.side, entry: state.entry, sl: state.sl, tp: state.tp, riskMoney: state.riskMoney, balance: bal });
@@ -206,7 +208,7 @@ async function calcView() {
       else if (r.risk > prop.newTradeRisk) r.problems.push(`Funded account: this risks ${money(r.risk, cur)} but only ${money(prop.newTradeRisk, cur)} is left before your ${prop.dailyRoom <= prop.maxRoom ? 'daily loss' : 'max loss'} limit (after what your open trades risk). Lower the risk.`);
     }
     if (r.lots && r.margin != null && lv.connected && r.margin > lv.account.freeMargin) {
-      r.problems.push(`This needs ${money(r.margin, cur)} of margin but you only have ${money(lv.account.freeMargin, cur)} free, so MT4 would refuse it. Lower the risk or use a wider stop.`);
+      r.problems.push(`This needs ${money(r.margin, cur)} of margin but you only have ${money(lv.account.freeMargin, cur)} free, so ${mtName(lv)} would refuse it. Lower the risk or use a wider stop.`);
     }
     el('calc').innerHTML = r.lots ? `
       <div class="calc-main"><span>Position size</span><b>${r.lots.toFixed(2)} lots</b></div>
@@ -225,19 +227,19 @@ async function calcView() {
     const type = { market: 0, limit: 2, stop: 4 }[state.kind] + (state.side === 'sell' ? 1 : 0);
     state.type = type;
     const limitMsg = lim?.reached ? `Max trades per day reached (${lim.used} of ${lim.max}). No new trades until the next day.` : '';
-    const blocked = limitMsg || tradingBlocked(lv) || (!liveSym() ? 'This symbol is not in MT4\'s Market Watch.' : '');
+    const blocked = limitMsg || tradingBlocked(lv) || (!liveSym() ? `This symbol is not in ${mtName(lv)}'s Market Watch.` : '');
     const send = el('send');
     send.className = `btn big-btn ${state.side}`;
     send.textContent = `${ORDER_TYPES[type]} ${r.lots ? r.lots.toFixed(2) : '—'} ${state.symbol}${state.kind === 'market' ? ' at market' : state.entry ? ' at ' + fix(state.entry, d) : ''}`;
     send.disabled = !!blocked || !r.lots || r.problems.length > 0 || state.busy;
-    el('sendnote').innerHTML = esc(blocked || 'You\'ll be asked to confirm. The order goes to MT4 straight away.')
+    el('sendnote').innerHTML = esc(blocked || `You'll be asked to confirm. The order goes to ${mtName(lv)} straight away.`)
       + (lim?.max && !lim.reached ? ` <b>${lim.used} of ${lim.max} trades used today.</b>` : '');
     el('sendnote').classList.toggle('warn', !!limitMsg);
     el('propnote').innerHTML = propOn ? propLine(prop) : '';
 
     const a = lv.account;
     el('mt4state').className = 'status' + (lv.connected ? ' ok' : '');
-    el('mt4state').textContent = lv.connected ? `MT4 #${a.number} · balance ${money(a.balance, a.currency)}` : 'MT4 not connected — using standard contract sizes';
+    el('mt4state').textContent = lv.connected ? `${mtName(lv)} #${a.number} · balance ${money(a.balance, a.currency)}` : 'MetaTrader not connected — using standard contract sizes';
   }
 
   const numIn = v => (v === '' ? null : Number(v));
@@ -254,7 +256,7 @@ async function calcView() {
       r.margin != null ? `Margin needed ${money(r.margin, cur)} (free margin ${money(lv.account.freeMargin, cur)})` : '',
       `Account #${lv.account.number} (${lv.account.server})`,
     ].filter(Boolean);
-    if (!confirm('Send this order to MT4?\n\n' + lines.join('\n'))) return;
+    if (!confirm(`Send this order to ${mtName(lv)}?\n\n` + lines.join('\n'))) return;
     state.busy = true; render();
     const say = (text, st) => { el('orderstatus').textContent = text; el('orderstatus').className = 'order-status ' + st; };
     await sendToMt4({ action: 'open', symbol: state.symbol, type: state.type, lots: r.lots,

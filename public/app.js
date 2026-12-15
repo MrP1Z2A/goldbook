@@ -189,7 +189,7 @@ async function setupAccounts(rerender) {
   }
   const total = data.accounts.reduce((s, a) => s + a.trades, 0);
   sel.innerHTML = `<option value="all">All accounts (${total})</option>` + data.accounts.map(a =>
-    `<option value="${esc(a.account)}" title="${esc(a.server || a.broker || '')}">${esc(accountLabel(a))} (${a.trades})${a.account === data.live ? ' · in MT4' : ''}</option>`).join('');
+    `<option value="${esc(a.account)}" title="${esc(a.server || a.broker || '')}">${esc(accountLabel(a))} (${a.trades})${a.account === data.live ? (data.livePlatform === 'mt5' ? ' · in MT5' : ' · in MT4') : ''}</option>`).join('');
   sel.title = 'Trading account — the number in brackets is how many trades it has';
   sel.value = accountChoice;
   sel.hidden = data.accounts.length < 2;
@@ -573,7 +573,7 @@ async function tradeDetail(id) {
     </div>
 
     <section class="card">
-      <div class="card-head"><h2>Replay</h2><span class="muted">${hasBars ? `${t.bars.data.length} bars${t.bars.tf ? ' · M' + t.bars.tf : ''} from MT4` : ''}</span></div>
+      <div class="card-head"><h2>Replay</h2><span class="muted">${hasBars ? `${t.bars.data.length} bars${t.bars.tf ? ' · M' + t.bars.tf : ''} from ${t.source === 'mt5' ? 'MT5' : 'MT4'}` : ''}</span></div>
       ${hasBars ? `
         <div id="chart" class="chart"></div>
         <div class="replay-controls">
@@ -588,7 +588,7 @@ async function tradeDetail(id) {
       : `<div class="empty-chart"><p><b>No price bars for this trade yet.</b></p>
           <p class="muted">${t.source === 'manual'
             ? 'Trades added by hand have no candles — add your TradingView screenshots below instead.'
-            : 'MT4 hadn\'t sent usable candles for this trade. To fetch them, open the GoldbookSync EA\'s inputs in MT4 and set <b>Re-send trades closed in the last N days</b> to cover it.'}</p></div>`}
+            : 'MetaTrader hadn\'t sent usable candles for this trade. To fetch them, open the GoldbookSync EA\'s inputs in MT4/MT5 and set <b>Re-send trades closed in the last N days</b> to cover it.'}</p></div>`}
     </section>
 
     <form id="tf" class="grid2">
@@ -751,7 +751,7 @@ async function newTrade() {
   const all = await api('/trades');
   const setups = [...new Set(all.map(x => x.setup).filter(Boolean))];
   view.innerHTML = `<div class="page-head"><h1>New trade</h1></div>
-    <p class="muted">Most trades arrive from MT4 by themselves — use this for trades from other platforms. You can add pictures after saving.</p>
+    <p class="muted">Most trades arrive from MT4/MT5 by themselves — use this for trades from other platforms. You can add pictures after saving.</p>
     <form id="nf" class="grid2">
       <section class="card"><h2>Trade details</h2>${detailFields({ side: 'buy', status: 'closed' })}</section>
       <section class="card"><h2>Journal</h2>${journalFields({}, setups)}<div class="form-actions"><button class="btn primary">Save trade</button></div></section>

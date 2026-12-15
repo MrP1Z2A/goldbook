@@ -90,7 +90,8 @@ let live = null;
 const nowS = () => Math.floor(Date.now() / 1000);
 const commands = new Map();      // id -> { id, action, ..., status: queued|sent|done|failed|expired }
 const ORDER_TTL = 15;            // seconds an order waits for MT4 before it expires
-const EXPIRED_MSG = 'MT4 did not pick the order up in time, so it was cancelled.';
+const mtName = () => (live?.platform === 'mt5' ? 'MT5' : live ? 'MT4' : 'MetaTrader');
+const EXPIRED_MSG = 'MetaTrader did not pick the order up in time, so it was cancelled.';
 
 app.post('/api/mt4/live', requireKey, (req, res) => {
   const b = req.body || {};
@@ -100,6 +101,7 @@ app.post('/api/mt4/live', requireKey, (req, res) => {
     symbols: Array.isArray(b.symbols) ? b.symbols.slice(0, 200) : [],
     orders: Array.isArray(b.orders) ? b.orders.slice(0, 500) : [], // open trades, for the Live page
     brokerTime: Number(b.time) || null,
+    platform: b.platform === 'mt5' ? 'mt5' : 'mt4', // the MT5 EA says so; the MT4 EA doesn't
   };
   // Reply: queued orders, one per line (id|action|symbol|type|lots|price|sl|tp|ticket). EAs older
   // than 1.30 ignore the reply.
@@ -241,8 +243,8 @@ app.post('/api/mt4/order', (req, res) => {
   // Only the Goldbook page itself may place orders (blocks other sites posting here).
   const origin = req.headers.origin;
   if (origin && !LOCAL_HOST.test(origin.replace(/^https?:\/\//, ''))) return res.status(403).json({ error: 'Not allowed' });
-  if (!live || nowS() - live.at > 5) return res.status(409).json({ error: 'MT4 is not connected. Open MT4 with the GoldbookSync EA running.' });
-  if (!live.account.allowTrading) return res.status(409).json({ error: 'Placing orders is switched off. In MT4 open the GoldbookSync settings (Inputs) and set InpAllowTrading to true (needs GoldbookSync 1.30).' });
+  if (!live || nowS() - live.at > 5) return res.status(409).json({ error: `${mtName()} is not connected. Open ${mtName()} with the GoldbookSync EA running.` });
+  if (!live.account.allowTrading) return res.status(409).json({ error: `Placing orders is switched off. In ${mtName()} open the GoldbookSync settings (Inputs) and set InpAllowTrading to true.` });
 
   const b = req.body || {};
   const action = String(b.action || '');
@@ -255,7 +257,7 @@ app.post('/api/mt4/order', (req, res) => {
     const lim = tradesToday();
     if (lim.reached) return res.status(409).json({ error: `Max trades per day reached (${lim.used} of ${lim.max}). No new trades until the broker's day ends. Closing trades and changing SL/TP still work.`, limit: lim });
     const sym = live.symbols.find(s => s.name === b.symbol);
-    if (!sym) return bad('That symbol is not in MT4\'s Market Watch');
+    if (!sym) return bad(`That symbol is not in ${mtName()}'s Market Watch`);
     const type = Number(b.type);
     if (![0, 1, 2, 3, 4, 5].includes(type)) return bad('Unknown order type');
     if (!(lots >= sym.minLot && lots <= sym.maxLot)) return bad(`Lot size must be between ${sym.minLot} and ${sym.maxLot}`);
@@ -276,7 +278,7 @@ app.post('/api/mt4/order', (req, res) => {
     Object.assign(c, { symbol: sym.name, type, lots, price, sl, tp });
   } else if (action === 'close' || action === 'modify') {
     const o = live.orders.find(o => o.ticket === Number(b.ticket));
-    if (!o) return bad('That order is not open in MT4');
+    if (!o) return bad(`That order is not open in ${mtName()}`);
     Object.assign(c, { symbol: o.symbol, type: o.type, ticket: o.ticket, lots: action === 'close' ? lots : 0, sl, tp });
   } else return bad('Unknown action');
 
@@ -491,7 +493,7 @@ app.get('/api/accounts', (req, res) => {
   const liveAcc = live && nowS() - live.at <= 15 && live.account?.number ? String(live.account.number) : null;
   if (liveAcc && !map.has(liveAcc)) map.set(liveAcc, { account: liveAcc, broker: live.account.server || '', trades: 0, last: 0 });
   if (liveAcc) map.get(liveAcc).server = live.account.server || '';
-  res.json({ live: liveAcc, accounts: [...map.values()].sort((a, b) => (b.account === liveAcc) - (a.account === liveAcc) || b.last - a.last) });
+  res.json({ live: liveAcc, livePlatform: liveAcc ? live.platform : null, accounts: [...map.values()].sort((a, b) => (b.account === liveAcc) - (a.account === liveAcc) || b.last - a.last) });
 });
 
 // ---------- reports written by Claude ----------
