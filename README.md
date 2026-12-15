@@ -96,6 +96,20 @@ Safety: orders are accepted only from the Goldbook page on this computer, only w
 
 **Max trades per day** — set it on the Dashboard under **Daily rules → Edit**. Goldbook counts the trades opened today (broker's day, the same clock as MT4) on the account MT4 is logged into, including open, closed and pending ones. Once you reach the limit it refuses new orders from Goldbook until the next day (shown in SGT); closing trades and changing SL/TP still work. It can't stop orders you place directly in MT4's own windows.
 
+## MetaTrader 5
+
+Goldbook works with MetaTrader 5 too, through **GoldbookSync.mq5** (same features as the MT4 version: journal sync with replay candles and screenshots, the Live page, the Calculator, and orders when **InpAllowTrading** is on). Get it from **Connect → Download GoldbookSync.mq5**, put it in MT5's `MQL5\Experts` folder (File → Open Data Folder), refresh the Navigator, allow WebRequest for `http://127.0.0.1` in Tools → Options → Expert Advisors, and drag it onto one chart. In MT5 a trade is a *position* built from separate opening and closing deals; the EA turns each closed position back into one journal trade (entry and exit prices are volume-weighted, commission and swap added up). Partly closed positions are sent once they're fully closed. MT5 trades are labelled "MT5 sync", and each MT5 account appears in the account menu.
+
+## Funded account guard rails
+
+For prop firm challenges and funded accounts, set up **Funded account** on the Dashboard (there's a preset for the 50K 2-Step Winter Plan: 10% / 5% profit targets, $5,000 max loss, 3% daily loss, 50% consistency when funded). Enter the account number, the phase and the rules, and Goldbook:
+
+- **watches the limits live** on your equity (so open trades count): how much of today's daily loss you've used and the equity it must stay above, the max-loss floor, profit-target progress, and consistency once funded. Today's starting balance is today's balance minus today's closed P/L, on the broker's day.
+- **refuses orders from Goldbook** that have no stop loss (optional), or whose loss at the stop loss — plus what your open trades risk at theirs — would break the daily or max loss limit. After a limit is hit it refuses all new orders. Closing trades and changing SL/TP always work.
+- shows the room left on the Calculator ("a new trade may risk at most $…", with the order button disabled when a trade risks more) and on the Live page.
+
+Check the numbers against your firm's own rules (firms differ in how they measure the daily loss — you can choose initial balance or today's starting balance). Trades placed directly in MetaTrader aren't blocked.
+
 ## Position size calculator
 
 The **Calculator** page works out the lot size for gold and currency pairs. Pick the symbol and Buy or Sell, then enter the **entry price**, **stop loss price**, optional take profit, and your risk as **%** of your balance or as an **amount** (each fills in the other).

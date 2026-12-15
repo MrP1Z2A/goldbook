@@ -75,7 +75,8 @@ app.post('/api/mt4/sync', requireKey, (req, res) => {
   const list = req.body.trades ?? (req.body.trade ? [req.body.trade] : []);
   const s = db.settings();
   if (Number.isFinite(+gmtOffset)) s.brokerGmtOffset = Math.round(+gmtOffset / 900) * 900;
-  const ids = list.map(t => db.upsertBrokerTrade(t, { account, broker, source: 'mt4' }).id);
+  const source = req.body.platform === 'mt5' ? 'mt5' : 'mt4'; // the MT5 EA says so; the MT4 EA doesn't
+  const ids = list.map(t => db.upsertBrokerTrade(t, { account, broker, source }).id);
   s.lastMt4Sync = { at: Math.floor(Date.now() / 1000), account: account ?? null, broker: broker ?? '' };
   db.save();
   res.json({ ok: true, ids });
@@ -155,6 +156,86 @@ function tradesToday() {
 }
 app.get('/api/limits', (req, res) => res.json(tradesToday()));
 
+// ---------- funded (prop firm) account guard rails ----------
+// Rules for one account (by its MT4/MT5 number). Loss limits are watched on live equity, so open
+// trades count; "start of day" is the broker's day, and the day's starting balance is today's balance
+// minus today's closed P/L (so it's right even if Goldbook was started mid-day).
+const PROP_PHASES = ['step1', 'step2', 'funded'];
+function propStatus() {
+  const p = db.settings().prop;
+  if (!p?.account) return { active: false };
+  const s = db.settings();
+  const off = s.brokerGmtOffset ?? 0;
+  const liveOk = live && nowS() - live.at <= 15 && String(live.account?.number) === String(p.account);
+  const brokerNow = liveOk && live.brokerTime ? live.brokerTime : nowS() + off;
+  const dayStart = Math.floor(brokerNow / 86400) * 86400;
+  const mine = db.dump().trades.filter(t => String(t.account ?? '') === String(p.account) && t.status === 'closed' && t.netProfit != null);
+  const closedToday = mine.filter(t => t.closeTime >= dayStart).reduce((a, t) => a + t.netProfit, 0);
+  const out = { active: true, rules: p, connected: !!liveOk, phase: p.phase };
+  // Best day vs total profit (consistency rule), from the journal.
+  const byDay = {};
+  for (const t of mine) { const d = Math.floor(t.closeTime / 86400); byDay[d] = (byDay[d] || 0) + t.netProfit; }
+  const total = mine.reduce((a, t) => a + t.netProfit, 0);
+  const best = Math.max(0, ...Object.values(byDay));
+  out.consistency = total > 0 ? { bestDay: r2(best), total: r2(total), pct: r2((best / total) * 100), limit: p.consistencyPct || null } : null;
+  out.profitableDays = p.profitableDayMin ? Object.values(byDay).filter(v => v >= p.profitableDayMin).length : null;
+  if (!liveOk) return out;
+
+  const bal = live.account.balance, eq = live.account.equity;
+  const startBalance = bal - closedToday;
+  const dailyLimit = (p.dailyLossPct / 100) * (p.dailyBase === 'start' ? startBalance : p.initial);
+  const dailyFloor = startBalance - dailyLimit;
+  const maxFloor = p.initial - p.maxLoss;
+  // What open trades would lose if every stop loss is hit (trades without a stop loss can lose anything).
+  let openRisk = 0, noSl = 0;
+  for (const o of live.orders.filter(o => o.type <= 1)) {
+    const sym = live.symbols.find(x => x.name === o.symbol);
+    const dir = o.type === 0 ? 1 : -1;
+    if (!(o.sl > 0)) { noSl++; continue; }
+    const perPrice = sym?.tickSize > 0 ? (sym.tickValue / sym.tickSize) * o.lots : null;
+    if (perPrice == null) continue;
+    const atSl = (o.sl - o.price) * dir * perPrice; // from the current price to the stop
+    if (atSl < 0) openRisk += -atSl;
+  }
+  const dailyRoom = eq - dailyFloor, maxRoom = eq - maxFloor;
+  const room = Math.min(dailyRoom, maxRoom);
+  const targetPct = p.phase === 'step1' ? p.target1 : p.phase === 'step2' ? p.target2 : null;
+  Object.assign(out, {
+    balance: r2(bal), equity: r2(eq), startBalance: r2(startBalance), closedToday: r2(closedToday),
+    dailyLimit: r2(dailyLimit), dailyFloor: r2(dailyFloor), dailyUsed: r2(Math.max(0, startBalance - eq)), dailyRoom: r2(dailyRoom),
+    maxFloor: r2(maxFloor), maxRoom: r2(maxRoom),
+    openRisk: r2(openRisk), openWithoutSl: noSl,
+    newTradeRisk: r2(Math.max(0, room - openRisk)), // the most a new trade may risk at its stop loss
+    target: targetPct ? { pct: targetPct, amount: r2((p.initial * targetPct) / 100), progress: r2(bal - p.initial) } : null,
+    breached: dailyRoom <= 0 || maxRoom <= 0,
+    danger: room - openRisk < dailyLimit * 0.25,
+    resetsAt: dayStart + 86400 - off,
+  });
+  return out;
+}
+const r2 = v => Math.round(v * 100) / 100;
+app.get('/api/prop', (req, res) => res.json(propStatus()));
+app.put('/api/prop', (req, res) => {
+  const b = req.body || {};
+  if (b.account === '' || b.account == null) { delete db.settings().prop; db.save(); return res.json({ ok: true, active: false }); }
+  const n = (v, lo, hi, def) => { const x = Number(v); return Number.isFinite(x) && x >= lo && x <= hi ? x : def; };
+  db.settings().prop = {
+    account: String(b.account).replace(/\D/g, '').slice(0, 20),
+    name: String(b.name || '').slice(0, 80),
+    phase: PROP_PHASES.includes(b.phase) ? b.phase : 'step1',
+    initial: n(b.initial, 100, 1e8, 50000),
+    target1: n(b.target1, 0, 100, 10), target2: n(b.target2, 0, 100, 5),
+    maxLoss: n(b.maxLoss, 0, 1e8, 5000),
+    dailyLossPct: n(b.dailyLossPct, 0, 100, 3),
+    dailyBase: b.dailyBase === 'start' ? 'start' : 'initial',
+    consistencyPct: n(b.consistencyPct, 0, 100, 0) || null,
+    profitableDayMin: n(b.profitableDayMin, 0, 1e7, 0) || null,
+    requireSl: b.requireSl !== false,
+  };
+  db.save();
+  res.json({ ok: true, ...propStatus() });
+});
+
 const orderNum = v => (v === '' || v == null ? 0 : Number(v));
 app.post('/api/mt4/order', (req, res) => {
   // Only the Goldbook page itself may place orders (blocks other sites posting here).
@@ -179,6 +260,19 @@ app.post('/api/mt4/order', (req, res) => {
     if (![0, 1, 2, 3, 4, 5].includes(type)) return bad('Unknown order type');
     if (!(lots >= sym.minLot && lots <= sym.maxLot)) return bad(`Lot size must be between ${sym.minLot} and ${sym.maxLot}`);
     if (type >= 2 && !price) return bad('A pending order needs a price');
+    // Funded account guard rails: a stop loss is required, and hitting it must not break the
+    // daily loss or max loss limit (counting what your open trades already risk).
+    const prop = propStatus();
+    if (prop.active && prop.connected) {
+      const refuse = msg => res.status(409).json({ error: 'Funded account guard: ' + msg, prop });
+      if (prop.breached) return refuse('your daily loss or max loss limit has been reached. No new trades.');
+      if (prop.rules.requireSl && !(sl > 0)) return refuse('every trade needs a stop loss on this account.');
+      if (sl > 0) {
+        const entry = type <= 1 ? (type === 0 ? sym.ask : sym.bid) : price;
+        const risk = Math.abs(entry - sl) * (sym.tickValue / sym.tickSize) * lots;
+        if (risk > prop.newTradeRisk) return refuse(`this trade risks ${risk.toFixed(2)} at its stop loss, but only ${prop.newTradeRisk.toFixed(2)} is left before your ${prop.dailyRoom <= prop.maxRoom ? 'daily loss limit' : 'max loss limit'} (after what your open trades risk). Use fewer lots or a closer stop.`);
+      }
+    }
     Object.assign(c, { symbol: sym.name, type, lots, price, sl, tp });
   } else if (action === 'close' || action === 'modify') {
     const o = live.orders.find(o => o.ticket === Number(b.ticket));
@@ -200,12 +294,12 @@ app.get('/api/mt4/order/:id', (req, res) => {
 });
 
 // The EA file, pre-filled with this server's address and key.
-app.get('/api/mt4/ea', (req, res) => {
-  const src = fs.readFileSync(path.join(ROOT, 'mt4', 'GoldbookSync.mq4'), 'utf8')
-    .replace(/(input string\s+InpServerUrl\s*=\s*)"[^"]*"/, `$1"${mt4Url()}"`)
-    .replace(/(input string\s+InpApiKey\s*=\s*)"[^"]*"/, `$1"${db.settings().apiKey}"`);
-  res.attachment('GoldbookSync.mq4').type('text/plain').send(src);
-});
+const eaFile = (dir, file) => fs.readFileSync(path.join(ROOT, dir, file), 'utf8')
+  .replace(/(input string\s+InpServerUrl\s*=\s*)"[^"]*"/, `$1"${mt4Url()}"`)
+  .replace(/(input string\s+InpApiKey\s*=\s*)"[^"]*"/, `$1"${db.settings().apiKey}"`);
+app.get('/api/mt4/ea', (req, res) => res.attachment('GoldbookSync.mq4').type('text/plain').send(eaFile('mt4', 'GoldbookSync.mq4')));
+// MetaTrader 5 version of the same EA (same Goldbook connection, MQL5 language).
+app.get('/api/mt5/ea', (req, res) => res.attachment('GoldbookSync.mq5').type('text/plain').send(eaFile('mt5', 'GoldbookSync.mq5')));
 
 app.post('/api/import/mt4-statement', (req, res) => {
   const { account, trades } = parseMt4Statement(String(req.body.html || ''));

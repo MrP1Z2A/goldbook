@@ -30,6 +30,7 @@ async function liveView() {
     <section class="kpis" id="liveacct"></section>
     <p class="muted small" id="livenote" hidden></p>
     <div class="alert-stop" id="livelimit" hidden></div>
+    <p class="small" id="liveprop"></p>
     <section id="livepos"></section>
     <section class="card" id="livepending" hidden></section>
     <section class="card" id="liveclosed" hidden></section>
@@ -111,6 +112,7 @@ async function liveView() {
     canTrade = !tradingBlocked(lv);
     el('livenote').hidden = !lv.connected || canTrade;
     el('livenote').textContent = lv.connected && !canTrade ? 'To close trades or change SL/TP from here: ' + tradingBlocked(lv) : '';
+    el('liveprop').innerHTML = propLine(prop);
     el('livelimit').hidden = !lim?.reached;
     if (lim?.reached) el('livelimit').innerHTML = `<b>Max trades reached</b> — ${lim.used} of ${lim.max} trades today. No new trades until the next day; you can still close trades and change SL/TP.`;
     // Don't redraw the cards while you're typing a new SL/TP or an order is on its way.
@@ -168,9 +170,9 @@ async function liveView() {
     });
   }
 
-  let lim = null, limAt = 0; // max trades per day, checked every 5 s
+  let lim = null, limAt = 0, prop = null; // max trades per day and funded account, checked every 5 s
   async function update() {
-    if (Date.now() - limAt > 5000) { limAt = Date.now(); lim = await api('/limits').catch(() => lim); }
+    if (Date.now() - limAt > 5000) { limAt = Date.now(); [lim, prop] = await Promise.all([api('/limits').catch(() => lim), api('/prop').catch(() => prop)]); }
     lv = await api('/mt4/live');
     if (!lv.connected) return render();
     const now = new Set(lv.orders.filter(o => o.type <= 1).map(o => o.ticket));
@@ -207,14 +209,14 @@ async function liveView() {
 
 // How to connect MT4 for live trades (also shown on the Live page while MT4 isn't sending).
 function connectHelp(st) {
-  return `<h2>Connect MetaTrader 4 to see your trades live</h2>
+  return `<h2>Connect MetaTrader to see your trades live</h2>
     <ol class="steps">
-      <li><a class="btn primary" href="/api/mt4/ea">Download GoldbookSync.mq4</a> <small class="muted">(version 1.30 — already contains your key)</small></li>
-      <li>In MT4: <b>File → Open Data Folder</b> → open <code>MQL4\\Experts</code> and put the file there, replacing the old <code>GoldbookSync.mq4</code>.</li>
-      <li>In MT4's <b>Navigator</b> (Ctrl+N), right-click <b>Expert Advisors → Refresh</b>.</li>
+      <li>Download the EA for your platform: <a class="btn primary" href="/api/mt4/ea">MT4: GoldbookSync.mq4</a> <a class="btn primary" href="/api/mt5/ea">MT5: GoldbookSync.mq5</a> <small class="muted">(both already contain your key)</small></li>
+      <li><b>File → Open Data Folder</b> → open <code>MQL4\\Experts</code> (MT4) or <code>MQL5\\Experts</code> (MT5) and put the file there, replacing any old GoldbookSync.</li>
+      <li>In the <b>Navigator</b> (Ctrl+N), right-click <b>Expert Advisors → Refresh</b>.</li>
       <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and make sure <code>${esc(st.mt4Url || 'http://127.0.0.1')}</code> is in the list (no port number).</li>
       <li>If GoldbookSync is already on a chart, remove it first (right-click the chart → <b>Expert Advisors → Remove</b>). Then drag <b>GoldbookSync</b> from the Navigator onto <b>one</b> chart and press <b>OK</b>.</li>
       <li>Check the chart's top-right corner shows <b>GoldbookSync</b> with a smiley face. Then open any trade — it appears here within a second.</li>
     </ol>
-    <p class="muted">Keep MT4 running (minimised is fine) and Goldbook open. The EA only reads your trades; it never opens, changes or closes anything. If nothing shows, look at MT4's <b>Experts</b> tab (bottom panel) for a GoldbookSync message.</p>`;
+    <p class="muted">Keep MetaTrader running (minimised is fine) and Goldbook open. The EA only reads your trades unless you set its input <b>InpAllowTrading</b> to true. If nothing shows, look at the <b>Experts</b> tab (bottom panel) for a GoldbookSync message.</p>`;
 }

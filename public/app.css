@@ -200,3 +200,17 @@ body.tv-wide #tvdock { flex: 1; width: auto; }
   .row3 { grid-template-columns: 1fr 1fr; }
   .big { text-align: left; }
 }
+
+/* funded account card */
+.prop-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+.prop-nums div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
+.prop-nums span { color: var(--muted); font-size: 12px; }
+.prop-nums b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.prop-form { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.prop-form .row3 { align-items: end; }
+.prop-check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+.prop-check input { width: auto; }
+@media (max-width: 760px) { .prop-nums { grid-template-columns: repeat(2, 1fr); } }
+.prop-goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.prop-goal .goal-top b { font-size: 13px; }
+.prop-goal .goal-bar::after { display: none; }

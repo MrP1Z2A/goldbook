@@ -27,7 +27,7 @@ const fmtR = r => r == null ? '—' : (r > 0 ? '+' : '') + r.toFixed(2) + 'R';
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const cls = n => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
 const fmtDur = s => { if (s == null || s < 0) return '—'; const m = Math.round(s / 60); return m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : Math.floor(m / 1440) + 'd ' + Math.floor((m % 1440) / 60) + 'h'; };
-const sourceLabel = t => ({ mt4: 'MT4 sync', 'mt4-statement': 'MT4 statement', manual: 'Manual' }[t.source] || t.source) + (t.ticket ? ` · #${t.ticket}` : '');
+const sourceLabel = t => ({ mt4: 'MT4 sync', mt5: 'MT5 sync', 'mt4-statement': 'MT4 statement', manual: 'Manual' }[t.source] || t.source) + (t.ticket ? ` · #${t.ticket}` : '');
 
 function toast(msg, bad) {
   const el = $('#toast');
@@ -325,10 +325,14 @@ function tradeTable(trades) {
 let calMonth = null;
 async function dashboard() {
   const trades = await accountTrades();
+  const [prop, liveNow] = await Promise.all([api('/prop').catch(() => null), api('/mt4/live').catch(() => null)]);
+  const liveAccount = liveNow?.connected ? String(liveNow.account.number) : '';
+  const propSection = `<section class="card" id="prop">${propCardHtml(prop, liveAccount)}</section>`;
   if (!trades.length && accountChoice && accountChoice !== 'all') {
     view.innerHTML = `<div class="card hero"><h1>No trades on ${accountChoice === '' ? 'hand-added trades' : 'account #' + esc(accountChoice)} yet</h1>
       <p>Trades you open on this account in MetaTrader 4 appear here automatically. Your other accounts are in the account menu at the top.</p>
-      <p><a class="btn" href="#/live">Watch live trades</a> <button class="btn" id="showall">Show all accounts</button></p></div>`;
+      <p><a class="btn" href="#/live">Watch live trades</a> <button class="btn" id="showall">Show all accounts</button></p></div>${propSection}`;
+    bindPropCard();
     $('#showall').onclick = () => { accountChoice = 'all'; pref('gb-account', 'all'); $('#acct').value = 'all'; route(); };
     return;
   }
@@ -351,6 +355,7 @@ async function dashboard() {
     ${hit.length ? `<div class="alert-stop"><b>Loss limit reached</b> — ${hit.map(p => `${p.name.toLowerCase()} ${fmtMoney(p.net)} (limit −${p.limit})`).join(', ')}. Stop trading for the ${hit[0].unit}.</div>` : ''}
     ${lim?.reached ? `<div class="alert-stop"><b>Max trades reached</b> — ${lim.used} of ${lim.max} trades today. Goldbook won't send new orders until the next day.</div>` : ''}
     <section class="card" id="goals">${goalsCard(periods, lim)}</section>
+    ${propSection}
     <section class="kpis">
       ${kpi('Net P/L', fmtMoney(s.net), cls(s.net))}${kpi('Closed trades', `${s.count} <small>${s.wins}W / ${s.losses}L</small>`)}
       ${kpi('Win rate', pct(s.winRate))}${kpi('Profit factor', s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2))}
@@ -370,6 +375,7 @@ async function dashboard() {
   if (!calMonth) { const last = closed.at(-1); const d = new Date((last ? last.closeTime : Date.now() / 1000) * 1000); calMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
   renderCalendar(closed);
   bindGoals();
+  bindPropCard();
 }
 
 // ---------- profit targets & loss limits ----------
@@ -768,7 +774,7 @@ async function settingsView() {
     <div class="page-head"><h1>Connect</h1></div>
 
     <section class="card">
-      <div class="card-head"><h2>MetaTrader 4 — automatic sync</h2>
+      <div class="card-head"><h2>MetaTrader 4 / 5 — automatic sync</h2>
         <span class="status ${last ? 'ok' : ''}">${last ? `Last sync ${fmtTime(last.at - new Date().getTimezoneOffset() * 60)} · account ${esc(last.account)} ${esc(last.broker)}` : 'Not connected yet'}</span></div>
       <p>The <b>GoldbookSync</b> Expert Advisor sends every trade you open or close — with prices, profit, commission, swap, a chart screenshot at entry and exit, and the candles needed for replay. While MT4 is running, your open trades also show on the <a href="#/live">Live</a> page, updated every second (needs GoldbookSync 1.20 or later).</p>
       <ol class="steps">
@@ -778,7 +784,15 @@ async function settingsView() {
         <li>Drag <b>GoldbookSync</b> onto any one chart, tick <b>Allow live trading</b>, press OK, and make sure the <b>AutoTrading</b> button is on. (It only reads your trades unless you set its input <b>InpAllowTrading</b> to true, which lets you place orders from the <a href="#/calc">Calculator</a> and close or change trades on the <a href="#/live">Live</a> page.)</li>
         <li>In the Account History tab right-click → <b>All History</b> so older trades can sync too.</li>
       </ol>
-      <p class="muted">Keep one chart of each symbol you trade open in MT4 so the EA can screenshot it. Broker time offset: ${off == null ? 'unknown until first sync' : 'UTC' + (off >= 0 ? '+' : '−') + Math.abs(off / 3600)}.</p>
+      <h3>Using MetaTrader 5?</h3>
+      <ol class="steps">
+        <li><a class="btn primary" href="/api/mt5/ea">Download GoldbookSync.mq5</a> <small class="muted">(the MT5 version — already contains your key)</small></li>
+        <li>In MT5: <b>File → Open Data Folder</b>, put the file in <code>MQL5\\Experts</code>, then in the Navigator right-click <b>Expert Advisors → Refresh</b>. (If MT5 shows it without an icon, double-click it once: MetaEditor opens — press <b>Compile</b> (F7) and close it.)</li>
+        <li><b>Tools → Options → Expert Advisors</b>: tick <b>Allow WebRequest for listed URL</b> and add <code>${esc(st.mt4Url)}</code> (no port).</li>
+        <li>Drag <b>GoldbookSync</b> onto any one chart and press OK. To place orders from Goldbook as well, tick <b>Allow Algo Trading</b> (Common tab), set the input <b>InpAllowTrading</b> to true, and switch the <b>Algo Trading</b> button on.</li>
+      </ol>
+      <p class="muted">Your MT5 account shows up as its own account in the account menu at the top. MT5 trades are labelled "MT5 sync". The statement import below is for MT4 reports only.</p>
+      <p class="muted">Keep one chart of each symbol you trade open in MT4/MT5 so the EA can screenshot it. Broker time offset: ${off == null ? 'unknown until first sync' : 'UTC' + (off >= 0 ? '+' : '−') + Math.abs(off / 3600)}.</p>
       <div class="keyrow"><label>API key<input readonly value="${esc(st.apiKey)}" id="key"></label>
         <button class="btn" id="copykey">Copy</button><button class="btn" id="regen">New key</button></div>
       <hr>

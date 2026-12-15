@@ -99,6 +99,7 @@ async function sendToMt4(body, verb, say) {
 async function calcView() {
   let lv = await api('/mt4/live');
   let lim = await api('/limits').catch(() => null); // max trades per day
+  let prop = await api('/prop').catch(() => null); // funded account guard rails
   const mind = await api('/mind').then(m => m.settings).catch(() => null); // pre-trade meditation length
   const state = {
     symbol: pref('gb-calc-symbol') || '', side: pref('gb-calc-side') || 'buy', kind: 'market', busy: false,
@@ -156,6 +157,7 @@ async function calcView() {
         <button class="btn big-btn" id="send" disabled></button>
         <p class="muted small" id="sendnote"></p>
         <p class="order-status" id="orderstatus" role="status"></p>
+        <p class="small" id="propnote"></p>
         ${mind?.before ? `<p class="small"><a href="#/mind?moment=before&min=${mind.before}&start=1">🧘 Meditate ${mind.before} min before this trade</a></p>` : ''}
       </div>
     </section>`;
@@ -198,6 +200,11 @@ async function calcView() {
       : `${s.name}: 1 lot = ${s.contract.toLocaleString()} · ${money(s.tickValue / s.tickSize * s.point, cur)} per point per lot`;
 
     const r = sizePosition({ spec: s, side: state.side, entry: state.entry, sl: state.sl, tp: state.tp, riskMoney: state.riskMoney, balance: bal });
+    const propOn = prop?.active && prop.connected && lv.connected && String(lv.account.number) === String(prop.rules.account);
+    if (propOn && r.lots) {
+      if (prop.breached) r.problems.push('Funded account: your daily loss or max loss limit is reached — no new trades.');
+      else if (r.risk > prop.newTradeRisk) r.problems.push(`Funded account: this risks ${money(r.risk, cur)} but only ${money(prop.newTradeRisk, cur)} is left before your ${prop.dailyRoom <= prop.maxRoom ? 'daily loss' : 'max loss'} limit (after what your open trades risk). Lower the risk.`);
+    }
     if (r.lots && r.margin != null && lv.connected && r.margin > lv.account.freeMargin) {
       r.problems.push(`This needs ${money(r.margin, cur)} of margin but you only have ${money(lv.account.freeMargin, cur)} free, so MT4 would refuse it. Lower the risk or use a wider stop.`);
     }
@@ -226,6 +233,7 @@ async function calcView() {
     el('sendnote').innerHTML = esc(blocked || 'You\'ll be asked to confirm. The order goes to MT4 straight away.')
       + (lim?.max && !lim.reached ? ` <b>${lim.used} of ${lim.max} trades used today.</b>` : '');
     el('sendnote').classList.toggle('warn', !!limitMsg);
+    el('propnote').innerHTML = propOn ? propLine(prop) : '';
 
     const a = lv.account;
     el('mt4state').className = 'status' + (lv.connected ? ' ok' : '');
@@ -265,7 +273,7 @@ async function calcView() {
 
   // Your broker's contract details, price and balance from MT4, refreshed every few seconds.
   const timer = setInterval(async () => {
-    try { [lv, lim] = await Promise.all([api('/mt4/live'), api('/limits').catch(() => lim)]); fillSymbols(); pickDefault(); render(); } catch { /* server restarting */ }
+    try { [lv, lim, prop] = await Promise.all([api('/mt4/live'), api('/limits').catch(() => lim), api('/prop').catch(() => prop)]); fillSymbols(); pickDefault(); render(); } catch { /* server restarting */ }
   }, 3000);
   onLeave(() => clearInterval(timer));
 }
