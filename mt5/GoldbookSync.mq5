@@ -6,7 +6,7 @@
 //| Goldbook AND you switched InpAllowTrading on (off by default).    |
 //+------------------------------------------------------------------+
 #property copyright "Goldbook"
-#property version   "1.30"
+#property version   "1.31"
 #property description "Syncs trades, screenshots and replay candles to Goldbook and shows your open trades live. Runs orders you place in Goldbook only if InpAllowTrading is true."
 
 #include <Trade\Trade.mqh>
@@ -46,6 +46,10 @@ string   g_gvName;
 datetime g_lastErrPrint = 0;
 int      g_waitTicks = 0;  // timer ticks spent waiting for MT5 to download candles
 int      g_tick = 0;       // seconds since the last journal sync
+bool     g_reached = false; // Goldbook answered at least once (for the "connected" message)
+datetime g_lastStatus = 0;  // when we last printed a status line
+string   g_lockName = "goldbook5_owner";   // which chart runs the EA when it is on several charts
+string   g_beatName = "goldbook5_heartbeat";
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -56,22 +60,50 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    }
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   datetime nowT = (datetime)MathMax((double)TimeCurrent(), (double)TimeTradeServer());
    g_gvName = "goldbook5_last_" + IntegerToString(login);
    if(GlobalVariableCheck(g_gvName)) g_lastClose = (datetime)GlobalVariableGet(g_gvName);
-   else                              g_lastClose = TimeCurrent() - InpHistoryDays * 86400;
-   if(InpResendDays > 0) g_lastClose = (datetime)MathMin((double)g_lastClose, (double)(TimeCurrent() - InpResendDays * 86400));
+   else                              g_lastClose = nowT - InpHistoryDays * 86400;
+   if(InpResendDays > 0) g_lastClose = (datetime)MathMin((double)g_lastClose, (double)(nowT - InpResendDays * 86400));
    ArrayResize(g_known, 0);
    g_trade.SetDeviationInPoints(InpSlippage);
    EventSetTimer(1); // open trades live every second; journal sync every InpPollSeconds
-   Print("GoldbookSync (MT5) started. Sending trades closed after ", TimeToString(g_lastClose), " to ", InpServerUrl);
+   Print("GoldbookSync (MT5) started on account ", login, ". Sending trades closed after ", TimeToString(g_lastClose), " to ", InpServerUrl);
    return INIT_SUCCEEDED;
 }
 
-void OnDeinit(const int reason) { EventKillTimer(); }
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+   if(GlobalVariableCheck(g_lockName) && GlobalVariableGet(g_lockName) == (double)ChartID()) GlobalVariableDel(g_beatName); // let another chart take over
+}
+
+// Only one chart runs the EA: the first one to start keeps it while it's alive (heartbeat each second).
+bool OwnsSync()
+{
+   double me = (double)ChartID();
+   bool fresh = GlobalVariableCheck(g_beatName) && TimeLocal() - (datetime)GlobalVariableGet(g_beatName) < 5;
+   if(fresh && GlobalVariableCheck(g_lockName) && GlobalVariableGet(g_lockName) != me) return false;
+   GlobalVariableSet(g_lockName, me);
+   GlobalVariableSet(g_beatName, (double)TimeLocal());
+   return true;
+}
+
+void Status(string text)
+{
+   if(TimeLocal() - g_lastStatus < 60) return;
+   g_lastStatus = TimeLocal();
+   Print("GoldbookSync: ", text);
+}
 
 void OnTimer()
 {
-   if(!TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   if(!OwnsSync()) { Status("already running on another chart, so this one stays idle. Remove it from this chart."); return; }
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED) || AccountInfoInteger(ACCOUNT_LOGIN) == 0)
+   {
+      Status("MT5 isn't connected to your broker yet, waiting (check the connection status in the bottom-right corner).");
+      return;
+   }
    PollLive();
    if(++g_tick < MathMax(1, InpPollSeconds)) return;
    g_tick = 0;
@@ -417,6 +449,7 @@ bool PostRaw(string path, string json, string &response, int timeout)
       return false;
    }
    response = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
+   if(!g_reached) { g_reached = true; Print("GoldbookSync: connected to Goldbook. Your trades now sync and show on the Live page."); }
    return true;
 }
 
